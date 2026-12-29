@@ -93,6 +93,7 @@ local = do
   check "constants" (micros production == 30000000 && maxBody production == 33554432
                      && maxLine production == 8192 && maxFields production == 100
                      && maxHeaders production == 65536)
+  check "paper authority" (host == "paper-api.alpaca.markets")
   let prefix verb uri authority = verb <> " " <> uri <> " HTTP/1.1\r\nHost: " <> authority
                                 <> "\r\nConnection: close\r\nAccept-Encoding: identity\r\n"
       standard = prefix "GET" "/v2/account" host

@@ -55,9 +55,11 @@ text preserves scale. Treat unknown tokens as inbound only and distinguish
 omitted, null and present fields. Sparse orders and one level of legs
 do not establish an order's current state. Never assume permissions from a
 projection. The pure API defines validation, projection and status semantics.
-Support for pair lookups on positions is unconfirmed. Execution against
-paper, market conditions and account-specific permissions remain untested.
-There is no executable opt-in or live mode in this package.
+The Demo maintainer verified all nine read operations against a paper
+account on 29 December 2026 using selected inputs. These Client checks use
+synthetic data. Pair lookups on positions and other selections outside that
+check remain unverified. Account permissions and market conditions vary.
+This package provides a paper-only library.
 
 ## Transport limits
 
@@ -93,7 +95,7 @@ Invalid JSON or projection on 200 gives MalformedSuccess.
 This independent project is not affiliated with or endorsed by Alpaca.
 See the [MIT license](LICENSE) for original project material. Use verified
 0.1.0.0 source archives supplied together, with the prepared caches and
-tool versions below. No registry release is assumed. In a fresh directory
+tool versions below. This procedure uses local archives. In a fresh directory
 inside a loopback-only environment without credentials, set ARCHIVES to
 the absolute archive directory. Check all SHA-256 values against a trusted
 manifest before unpacking. Use one offline-consumer at a time.
