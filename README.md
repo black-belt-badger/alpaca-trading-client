@@ -1,21 +1,25 @@
 # alpaca-trading-client
 
-Version 0.1.0.0 candidate for the nine typed paper reads in alpaca-trading-api.
+Version 0.1.0.0 for the nine typed paper reads in alpaca-trading-api.
 The only exposed module is Alpaca.Trading.Paper. It accepts explicit credentials
 and a validated read. It does no account discovery, pagination, writes, streaming,
 automatic retries or environment-based configuration.
 
-On Hackage, go to **Downloads** and choose **browse** next to the
-source archive. All file paths below start at the package root.
+Published on [Hackage][release] under the MIT license. The first commit
+(`8df5c89caa93acafe5fd9398b6e6dc941b0b5612`) contains the files from the original
+source archive. Its SHA-256 is `d39e9545ed8c0d4dafeee15b6d392799847064718838509ee90f308785b8425d`.
+The Git checkout adds repository metadata, updated guides and CI.
 
-Start with `GUIDE.md` and the standalone offline caller in
-`examples/offline-consumer/app/Main.hs`. See `FIXTURES.md` for the synthetic
-inventory, `CHANGELOG.md` for changes and `LICENSE` for the MIT terms.
-No account, entitlement, paper run or release is implied.
+[release]: https://hackage.haskell.org/package/alpaca-trading-client-0.1.0.0
+
+Start with [GUIDE.md](GUIDE.md) and the standalone offline caller in
+[examples/offline-consumer/app/Main.hs](examples/offline-consumer/app/Main.hs). See [FIXTURES.md](FIXTURES.md) for the synthetic
+inventory, [CHANGELOG.md](CHANGELOG.md) for changes and [LICENSE](LICENSE) for the MIT terms.
+The offline example requires no account.
 
 ## License and scope
 
-The MIT license in `LICENSE` covers original project code, documentation,
+The MIT license in [LICENSE](LICENSE) covers original project code, documentation,
 examples and synthetic tests. Keep the notice with copies. Dependencies,
 tools and third-party assets retain their own terms. This independent
 project is not affiliated with or endorsed by Alpaca. Names and protocol

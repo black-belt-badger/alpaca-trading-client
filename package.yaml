@@ -7,6 +7,7 @@ description: |
   Executes validated reads against the fixed paper origin with explicit
   credentials. Includes isolated HTTPS tests and an offline caller.
 category: Finance
+github: black-belt-badger/alpaca-trading-client
 author: Marek Dudek
 maintainer: "Marek Dudek <marek.dudek@gmail.com>"
 copyright: "2026 Marek Dudek"
