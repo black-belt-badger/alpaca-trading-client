@@ -1,0 +1,171 @@
+# Calling the paper Client
+
+Use GHC 9.10.3 with a threaded runtime on Linux and a system-managed PEM
+bundle at `/etc/ssl/certs/ca-certificates.crt`. Missing or empty trust fails
+closed. Keep the system clock, resolver and trust store under trusted control.
+
+Import Alpaca.Trading.Paper and Alpaca.Trading.Read. The
+[offline consumer](examples/offline-consumer/app/Main.hs) includes a
+typechecked `snapshot` function. Its main only constructs reads and replays
+synthetic projections. It neither requests secrets nor executes that function.
+
+1. Construct a read with the pure API. Resolve any `Left Validation` before
+   handling secrets. For Assets and Positions supply a raw identifier or pair.
+   Never pre-escape. For Orders use an order UUID or a separate opaque client
+   reference. Validate returned identifiers again before any later lookup.
+2. In a separately authorized application, supply a dedicated paper key ID
+   and secret directly to `paperCredentials` as strict bytes. Missing values
+   must stop the caller. Empty values, whitespace, controls and bytes outside
+   visible ASCII fail locally. Syntax cannot prove paper ownership. Never put
+   keys in program arguments, logs, traces, failure reports or source. No
+   memory wiping is promised.
+3. `readPaper credentials request` returns `IO (Either PaperError (Outcome a))`.
+   Inspect both layers. Stop on any local error or HTTP failure. Only
+   `Right (Success rates value)` carries a projection. Inspect remaining quota
+   before another independent decision. Stop at zero or on 429. Missing,
+   conflicting or malformed hints do not authorize a retry. The reset epoch
+   and per-minute counts are hints only. Protect targets, account information,
+   amounts, identifiers and projections even though rendering the outcome
+   omits data.
+
+The public operation is polymorphic in the result of the read. For example,
+the caller imports `account` and `Account` from `Alpaca.Trading.Account`,
+`Outcome` from `Alpaca.Trading.Read` and the Client types and operation
+from `Alpaca.Trading.Paper`.
+
+```haskell
+snapshot :: PaperCredentials -> IO (Either PaperError (Outcome Account))
+snapshot credentials = readPaper credentials account
+```
+
+| API module | Builders | Projection |
+| --- | --- | --- |
+| Account | account | Account |
+| Clock | clock | US Clock |
+| Assets | assets, asset | list of Asset, Asset |
+| Positions | positions, position | open Position list, Position |
+| Orders | orders, order, orderByClientId | one Order page, Order, Order |
+
+Start filters with `noAssetFilters` or `noOrderFilters`. Omission leaves
+provider defaults intact (typically US equities and both asset statuses,
+or open orders, descending, 50). Limit is 1 through 500. Use either time
+bounds or one ID cursor. Each list filter occupies one CSV field. Slash
+pairs are path inputs, order symbol filters use compact spelling. Decimal
+text preserves scale. Treat unknown tokens as inbound only and distinguish
+omitted, null and present fields. Sparse orders and one level of legs
+do not establish an order's current state. Never assume permissions from a
+projection. The pure API defines validation, projection and status semantics.
+Support for pair lookups on positions is unconfirmed. Execution against
+paper, market conditions and account-specific permissions remain untested.
+There is no executable opt-in or live mode in this package.
+
+## Transport limits
+
+The client checks the complete unsigned prefix and rebuilds filters for
+comparison. It calls the TLS library directly so the validated bytes go to
+a single socket without an HTTP manager or further URL processing.
+It sends exactly the API escaping with two authentication
+headers. A fresh TCP connection to the first resolved address of
+`paper-api.alpaca.markets` port 443 uses TLS 1.2 or 1.3, SNI and default
+certificate and hostname validation. No proxy, key log, redirects, cookies,
+sessions shared across calls or pool. A failed operation may have reached
+the server. No automatic replay. Asynchronous cancellation propagates.
+
+The single 30-second budget covers preparation, handshake, exchange and
+decoding. A blocked system resolver lookup can finish after cancellation
+without sending a request. The socket closes on exit without waiting for
+a peer shutdown. Identity only, up to 32 MiB for a 200 entity. The narrow
+HTTP/1 parser accepts length, plain chunked framing without extensions,
+or authenticated TLS close. For length and chunked responses it rejects
+surplus application bytes in the current record or already queued at the
+end of the frame. It finishes any started TLS record within the same
+deadline, including a fragmented close alert. Between records it stops
+as soon as the socket is idle, without waiting for peer closure.
+It bounds lines at 8192 bytes and headers at
+65536 bytes and 100 nonempty lines across status blocks and trailers.
+Informational responses precede the final response. Upgrade is refused.
+Other statuses return the API classification immediately after headers,
+without parsing their entities. Local failures retain a known final status.
+Invalid JSON or projection on 200 gives MalformedSuccess.
+
+## Install from source archives
+
+This independent project is not affiliated with or endorsed by Alpaca.
+See the [MIT license](LICENSE) for original project material. Use verified
+0.1.0.0 source archives supplied together, with the prepared caches and
+tool versions below. No registry release is assumed. In a fresh directory
+inside a loopback-only environment without credentials, set ARCHIVES to
+the absolute archive directory. Check all SHA-256 values against a trusted
+manifest before unpacking. Use one offline-consumer at a time.
+
+```sh
+set -eu
+for pkg in alpaca-trading-api alpaca-trading-client; do
+    mkdir "$pkg"
+    tar -xzf "$ARCHIVES/$pkg-0.1.0.0.tar.gz" -C "$pkg" --strip-components=1
+done
+cp -R alpaca-trading-client/examples/offline-consumer caller
+echo 'packages: alpaca-trading-api alpaca-trading-client caller' > cabal.project
+cp alpaca-trading-client/cabal.project.freeze .
+cabal build --offline all
+cabal run --offline exe:offline-consumer
+```
+
+For your own application, replace caller with your package directory
+in cabal.project. In its component, add `alpaca-trading-api >= 0.1.0.0 && < 0.2` and
+`alpaca-trading-client >= 0.1.0.0 && < 0.2` to
+build-depends. Link with `-threaded`. See alpaca-trading-demo for an offline walkthrough.
+Keep the caller's own LICENSE when copying or packaging it separately.
+Raw Haddock builds are local inspection output. They can include build
+paths, third-party scripts, styles and remote resource references. Review
+and stage documentation separately before sharing.
+
+## Reproduce offline
+
+Use alpaca-trading-api 0.1.0.0. Its Cabal source archive SHA-256
+is `f6054a1aacb9462ffc9592e3572ef75ae5f41638ddaa69f787c36f5126f8de8e`.
+Extract the verified package in a fresh sibling named alpaca-trading-api.
+Use Stack 3.11.1, LTS 24.67 with the checked lock, Hpack 0.39.6 and
+cabal-install 3.16.1.0 with the project freeze. Prepare those dependency
+caches separately. Use only a clean offline environment. The two solvers
+have separate locks. The runtime TLS dependency in both is 2.6.5.
+Regenerate the two Cabal manifests from their package.yaml files with
+`hpack --force` in each directory and compare before building.
+Run `cabal sdist --ignore-project --output-directory="$OUT"` from each clean package,
+using an absolute output directory outside both trees. Record both hashes
+with `sha256sum`. Keep the build logs local.
+
+The test suite requires Linux user, mount and network namespaces,
+util-linux, iproute2, Python 3, OpenSSL and bash. It creates private
+mounts for files-only resolution and synthetic trust. On a restricted
+host with no socket access, set PAPER_TEST_KERNEL to an absolute path
+to a readable Debian amd64 kernel with built-in initramfs, serial and
+namespace support. This uses QEMU x86_64 TCG without a network adapter,
+BusyBox, cpio and Debian Python 3.13 to run the same suite inside a
+fresh guest namespace. Neither path changes host networking or trust.
+
+From the Client root, use a temporary directory outside both sources.
+Pass the two original absolute archive paths and the independently
+recorded Client hash to replay. Example with shell variables API, CLIENT
+and DIGEST set to those inputs and no credentials in the environment:
+
+```sh
+unshare -Urn bash scripts/replay.sh "$API" "$CLIENT" "$DIGEST"
+```
+
+[Replay](scripts/replay.sh) verifies hashes before extraction, runs
+`stack test --ghc-options=-Werror` with a read-only lock check, offline
+Cabal builds and tests for both packages, installed consumer and negative
+probes in a separate package database, Stack Haddock and Hackage docs.
+When the build sandbox already has only loopback and no external routes,
+run the same command without the outer `unshare -Urn`. The script checks
+this restriction. The peer always requires its own fresh namespace.
+Use GNU tar and gzip. Cabal Simple generates the API interface and the
+Client's Hackage-format docs with `haddock --for-hackage`. Missing third-party
+Haddocks can cause link warnings. The local docs bundle includes the guide's
+local dependencies. It redirects Haddock 2.31's hidden-module links to the
+included source and removes unresolved instance method links. Hackage paths
+describe a layout only and are checked against local API docs.
+The script prints the temporary evidence directory. Keep it private. See the
+[inventory](FIXTURES.md) for regeneration. No live evidence, manual
+release checks or application opt-in protocol are included.

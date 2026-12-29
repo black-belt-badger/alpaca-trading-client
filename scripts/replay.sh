@@ -1,0 +1,64 @@
+#!/bin/bash
+# Supply the two archives and the independently recorded Client SHA-256.
+set -euo pipefail
+[[ $# == 3 && $3 =~ ^[0-9a-f]{64}$ ]]
+[[ $(awk -F: 'NR>2 {gsub(/ /,"",$1); print $1}' /proc/net/dev) == lo ]]
+awk 'NR>1 && $1!="lo" {exit 1}' /proc/net/route
+awk '$NF!="lo" {exit 1}' /proc/net/ipv6_route
+echo "Build namespace contains only loopback"
+export GHC_ENVIRONMENT=-
+unset GHC_PACKAGE_PATH CABAL_PROJECT STACK_YAML
+unset APCA_API_KEY_ID APCA_API_SECRET_KEY ALPACA_PAPER_KEY_ID ALPACA_PAPER_SECRET_KEY
+out=$(mktemp -d "$(realpath -e "${TMPDIR:-/tmp}")/paper.XXXXXXXX")
+echo "Replay in $out"
+mkdir "$out/tmp"
+export TMPDIR="$out/tmp"
+cp "$1" "$out/api.tar.gz"
+cp "$2" "$out/client.tar.gz"
+cd "$out"
+printf '%s  api.tar.gz\n%s  client.tar.gz\n' \
+    f6054a1aacb9462ffc9592e3572ef75ae5f41638ddaa69f787c36f5126f8de8e "$3" >source.sha256
+sha256sum -c source.sha256
+for short in api client; do
+    tar tzf "$short.tar.gz" >"$short.members"
+    mkdir "alpaca-trading-$short"
+    tar xzf "$short.tar.gz" --strip-components=1 -C "alpaca-trading-$short"
+done
+cd alpaca-trading-client
+ghc --version
+stack --numeric-version
+cabal --version
+hpack --version
+sha256sum stack.yaml.lock cabal.project.freeze >"$out/locks.sha256"
+python3 scripts/inventory.py
+for path in . examples/offline-consumer ../alpaca-trading-api; do
+    (cd "$path"; cp *.cabal "$out/expected"; hpack --force; cmp *.cabal "$out/expected"; cabal check)
+done
+locked=(stack --system-ghc --no-install-ghc --lock-file=error-on-write)
+"${locked[@]}" path --compiler-exe
+"${locked[@]}" ls dependencies --test >"$out/stack-dependencies"
+"${locked[@]}" test --ghc-options=-Werror
+cabal build all --offline --ghc-options=-Werror
+cabal build all --offline --enable-tests --ghc-options=-Werror
+cabal test all --offline --enable-tests --ghc-options=-Werror --test-show-details=direct
+bash scripts/installed.sh "$out"
+"${locked[@]}" haddock --no-haddock-deps
+sha256sum -c "$out/locks.sha256"
+docs=alpaca-trading-client-0.1.0.0-docs
+stackdocs=$("${locked[@]}" path --local-doc-root --haddock --no-haddock-deps)/alpaca-trading-client-0.1.0.0
+cp -r "dist/doc/html/$docs" "$out/$docs"
+cp -r LICENSE examples scripts test "$out/$docs/"
+python3 scripts/documentation.py "$out/$docs" "$stackdocs"
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$out" -cf - "$docs" |
+    gzip -n >"$out/$docs.tar.gz"
+mkdir "$out/unpacked"
+tar xzf "$out/$docs.tar.gz" -C "$out/unpacked"
+diff -r "$out/$docs" "$out/unpacked/$docs"
+(cd "$out/unpacked/$docs"; python3 scripts/inventory.py)
+cd "$out"
+sha256sum -c source.sha256
+sha256sum *-docs.tar.gz >docs.sha256
+tar tzf *-docs.tar.gz >docs.members
+grep 'Alpaca-Trading-Paper.html' docs.members
+cat docs.sha256
+echo "PASS source archive replay"
