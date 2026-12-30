@@ -1,9 +1,10 @@
 module Main (main) where
 
+import Control.Monad (forM_, unless)
 import qualified Data.ByteString as Bytes
-import Data.List (stripPrefix)
-import System.Directory (listDirectory)
-import System.Exit (exitFailure)
+import Data.List (isPrefixOf, stripPrefix, tails)
+import System.Directory (canonicalizePath, doesFileExist, listDirectory)
+import System.Exit (die, exitFailure)
 import System.FilePath.Posix ((</>), takeFileName)
 import System.IO
   ( IOMode(ReadMode), hGetContents', hSetEncoding, hSetNewlineMode
@@ -21,6 +22,7 @@ main = do
     hSetEncoding handle utf8
     hSetNewlineMode handle universalNewlineMode
     hGetContents' handle
+  checkFileLinks
   let expected = [entry | Just entry <- map ledgerEntry (lines ledger)]
   let roots = ["offline", "test", "test-offline", "examples", "scripts",
                "README.md", "GUIDE.md", "CHANGELOG.md", "LICENSE"]
@@ -28,6 +30,21 @@ main = do
   case compareInventory expected members of
     [] -> putStrLn ("PASS " ++ show (length expected) ++ " source hashes")
     problems -> Bytes.hPut stderr (renderReport problems) >> exitFailure
+
+-- These five authored files promise that every inline destination is a file
+-- in the package, including destinations in the extensionless license.
+checkFileLinks :: IO ()
+checkFileLinks = do
+  root <- canonicalizePath "."
+  forM_ ["README.md", "GUIDE.md", "CHANGELOG.md", "FIXTURES.md", "LICENSE"] $ \page -> do
+    source <- readFile page
+    let links = [target | ']':'(':rest <- tails source,
+                          (target, ')':_) <- [break (== ')') rest], not (null target)]
+    forM_ links $ \target -> do
+      resolved <- canonicalizePath target
+      exists <- doesFileExist resolved
+      unless (exists && (root ++ "/") `isPrefixOf` resolved) $
+        die (page ++ ": broken file link " ++ target)
 
 ledgerEntry :: String -> Maybe Expected
 ledgerEntry line = do
