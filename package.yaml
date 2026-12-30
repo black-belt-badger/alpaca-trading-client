@@ -29,7 +29,7 @@ extra-source-files:
 - examples/offline-consumer/app/Main.hs
 - scripts/*.sh
 - scripts/Inventory.hs
-- scripts/*.py
+- scripts/Documentation.hs
 - test/*.py
 - test/*.sh
 dependencies:
