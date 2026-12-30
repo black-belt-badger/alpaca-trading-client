@@ -43,6 +43,24 @@ ghc-options: -Wall
 library:
   source-dirs: src
   exposed-modules: [Alpaca.Trading.Paper]
+  other-modules:
+  - Alpaca.Trading.Paper.Dispatch
+  - Alpaca.Trading.Paper.Engine
+  - Alpaca.Trading.Paper.Response
+  when:
+  - condition: flag(offline-replay)
+    source-dirs: offline
+    exposed-modules: [Alpaca.Trading.Paper.Offline]
+    other-modules:
+    - Alpaca.Trading.Paper.Offline.Driver
+    - Alpaca.Trading.Paper.Offline.Orders
+    - Alpaca.Trading.Paper.Offline.PeerWire
+    - Alpaca.Trading.Paper.Offline.Replay
+    - Alpaca.Trading.Paper.Offline.Session
+    dependencies:
+    - containers >= 0.7 && < 0.8
+    - stm >= 2.5 && < 2.6
+    - time >= 1.12 && < 1.13
 tests:
   contracts:
     main: Main.hs
@@ -50,3 +68,23 @@ tests:
     ghc-options: -threaded
     dependencies:
     - process >= 1.6 && < 1.7
+
+  offline-order-updates:
+    main: Main.hs
+    source-dirs: [test-offline, offline, src]
+    ghc-options: -threaded
+    when:
+    - condition: flag(offline-replay)
+      then:
+        dependencies:
+        - containers >= 0.7 && < 0.8
+        - stm >= 2.5 && < 2.6
+        - time >= 1.12 && < 1.13
+      else:
+        buildable: false
+
+flags:
+  offline-replay:
+    description: Enable synthetic order-update replay with the local sibling API
+    manual: true
+    default: false
