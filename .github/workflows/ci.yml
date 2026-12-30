@@ -16,6 +16,8 @@ jobs:
         with:
           persist-credentials: false
       - run: unshare -Urn true
+      - name: Install the Markdown renderer
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmark-gfm
       - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d
         with:
           ghc-version: '9.10.3'
@@ -35,9 +37,10 @@ jobs:
           cabal update --ignore-project
           cabal install hpack-0.39.6 --ignore-project --install-method=copy --installdir="$RUNNER_TEMP/hpack-bin"
           echo "$RUNNER_TEMP/hpack-bin" >> "$GITHUB_PATH"
+          stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write build --no-copy-bins archive-inventory haddock-bundles
           stack --system-ghc --no-install-ghc --lock-file=error-on-write build --test --only-dependencies
           echo 'offline: False' > cabal.project.local
           cabal build all --only-dependencies --enable-tests
       - name: Replay both archives in an isolated network namespace
         run: |
-          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             40e9c8ee21c658a10c00c20e5017228218e56d407cfad26a4f5cfc8938a0bffe
+          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             606a592ffd1db3be5fe136a287e763dd88675fca71c3ac7437e10b3a719a3349

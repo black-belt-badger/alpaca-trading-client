@@ -30,7 +30,7 @@ stack --numeric-version
 cabal --version
 hpack --version
 sha256sum stack.yaml.lock cabal.project.freeze >"$out/locks.sha256"
-python3 scripts/inventory.py
+bash scripts/check-source.sh
 for path in . examples/offline-consumer ../alpaca-trading-api; do
     (cd "$path"; cp *.cabal "$out/expected"; hpack --force; cmp *.cabal "$out/expected"; cabal check)
 done
@@ -47,14 +47,14 @@ sha256sum -c "$out/locks.sha256"
 docs=alpaca-trading-client-0.1.0.0-docs
 stackdocs=$("${locked[@]}" path --local-doc-root --haddock --no-haddock-deps)/alpaca-trading-client-0.1.0.0
 cp -r "dist/doc/html/$docs" "$out/$docs"
-cp -r LICENSE examples offline scripts test test-offline "$out/$docs/"
+cp -r stack-source-checks.yaml stack-source-checks.yaml.lock LICENSE examples offline scripts test test-offline "$out/$docs/"
 python3 scripts/documentation.py "$out/$docs" "$stackdocs"
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$out" -cf - "$docs" |
     gzip -n >"$out/$docs.tar.gz"
 mkdir "$out/unpacked"
 tar xzf "$out/$docs.tar.gz" -C "$out/unpacked"
 diff -r "$out/$docs" "$out/unpacked/$docs"
-(cd "$out/unpacked/$docs"; python3 scripts/inventory.py)
+(cd "$out/unpacked/$docs"; bash scripts/check-source.sh)
 cd "$out"
 sha256sum -c source.sha256
 sha256sum *-docs.tar.gz >docs.sha256

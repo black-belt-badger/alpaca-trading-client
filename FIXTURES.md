@@ -22,7 +22,7 @@ tools retain their own terms.
 Regenerate the test, example and script hashes plus the linked guides and notice
 from a clean source with
 `(find offline test test-offline examples scripts -type f; printf '%s\n' CHANGELOG.md GUIDE.md LICENSE README.md) | LC_ALL=C sort | xargs sha256sum`.
-Verify with `python3 scripts/inventory.py`.
+Verify with `bash scripts/check-source.sh`.
 
 The post-release check pins the public paper hostname in the local assertions.
 
@@ -41,12 +41,13 @@ a421eaaf46c7150ef5f3956d114e4b0e5b3ec09d295dce68ade3a003132cf442  offline/Alpaca
 ca103c8779b8d512e66b4a40a3d42154356dd448be078d19ab7ed56b9357bd90  offline/Alpaca/Trading/Paper/Offline/PeerWire.hs
 9b224bd9f08e0ddd96fd74e779bca56dde36382eb43af2b32e549f746dac67e7  offline/Alpaca/Trading/Paper/Offline/Replay.hs
 5d96a65696b2fea9460f2c32b76eab3c51c1baafdf2488e74ef50e0b60cd2421  offline/Alpaca/Trading/Paper/Offline/Session.hs
+98136fb104aac3c67ad88e38bb3f018e5cfe22af918a4e41c601e6f531872c77  scripts/Inventory.hs
+739ced1014290f7bd570207a0f471d07440783ddc0feced20359e491a3c2f976  scripts/check-source.sh
 49fd9521d852603a6c73b6d77a5b99b1522b0366ccaf5de47116604878ede700  scripts/documentation.py
 d178a5445597bd7cc7ee5e55e04772c0a813e65b2ad327d59b6f75c260c6385b  scripts/guest.sh
 3af1cefe002ad0fb825a5f5d88cc7de07086be6559f804990452090c85b0c6aa  scripts/installed.sh
-74e482fb66598c1370f44abdb14c11c686287be7ed4fd9452449d50b79a3b527  scripts/inventory.py
 63ac26eae0e373a09e78fea242baf2d599ebe4fc3ef633ef75c0722c65f4b14c  scripts/isolated.sh
-187b3d1a610765cdc223b86c4fb7c0ad6d8dc560ded96576252a87d68cd70065  scripts/replay.sh
+19c25727fb548b47022c25a8bc4ea5191c6a1443f38f5eded631d89f9f15eebc  scripts/replay.sh
 d2355c5deb3b874685eda5774bb673799277aa90a34e23c8b80dd08a65470424  test-offline/Main.hs
 f6c9a82af0894e906a3966095c2712fc8774cc9e4d3e513e49799530a1135f13  test-offline/WireTest.hs
 c430e7aef60824639b09a3422e844b0e7d4b2a375d76177813438aa443455fbb  test/Main.hs
