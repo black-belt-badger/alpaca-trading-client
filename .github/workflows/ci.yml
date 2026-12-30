@@ -37,10 +37,10 @@ jobs:
           cabal update --ignore-project
           cabal install hpack-0.39.6 --ignore-project --install-method=copy --installdir="$RUNNER_TEMP/hpack-bin"
           echo "$RUNNER_TEMP/hpack-bin" >> "$GITHUB_PATH"
-          stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write build --no-copy-bins archive-inventory haddock-bundles
+          stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write build --no-copy-bins archive-inventory haddock-bundles cabal-origin
           stack --system-ghc --no-install-ghc --lock-file=error-on-write build --test --only-dependencies
           echo 'offline: False' > cabal.project.local
           cabal build all --only-dependencies --enable-tests
       - name: Replay both archives in an isolated network namespace
         run: |
-          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             ba442b27157dd742c35d0b55f34551f9d54a691f268c6c0560e7ea5bc622c3fc
+          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             e0f946ed999ad16ce2f75a6fec899848766c653c01854c693bbaa0bdbc0f02bc
