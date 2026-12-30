@@ -2,6 +2,7 @@ module Main (main) where
 
 import Control.Monad (forM_, unless)
 import qualified Data.ByteString as Bytes
+import Data.Char (isSpace)
 import Data.List (isPrefixOf, stripPrefix, tails)
 import System.Directory (canonicalizePath, doesFileExist, listDirectory)
 import System.Exit (die, exitFailure)
@@ -18,10 +19,7 @@ import Verification.Archive.Inventory
 
 main :: IO ()
 main = do
-  ledger <- withFile "FIXTURES.md" ReadMode $ \handle -> do
-    hSetEncoding handle utf8
-    hSetNewlineMode handle universalNewlineMode
-    hGetContents' handle
+  ledger <- readDocument "FIXTURES.md"
   checkFileLinks
   let expected = [entry | Just entry <- map ledgerEntry (lines ledger)]
   let roots = ["offline", "test", "test-offline", "examples", "scripts",
@@ -31,13 +29,19 @@ main = do
     [] -> putStrLn ("PASS " ++ show (length expected) ++ " source hashes")
     problems -> Bytes.hPut stderr (renderReport problems) >> exitFailure
 
+readDocument :: FilePath -> IO String
+readDocument path = withFile path ReadMode $ \handle -> do
+  hSetEncoding handle utf8
+  hSetNewlineMode handle universalNewlineMode
+  hGetContents' handle
+
 -- These five authored files promise that every inline destination is a file
 -- in the package, including destinations in the extensionless license.
 checkFileLinks :: IO ()
 checkFileLinks = do
   root <- canonicalizePath "."
   forM_ ["README.md", "GUIDE.md", "CHANGELOG.md", "FIXTURES.md", "LICENSE"] $ \page -> do
-    source <- readFile page
+    source <- readDocument page
     let links = [target | ']':'(':rest <- tails source,
                           (target, ')':_) <- [break (== ')') rest], not (null target)]
     forM_ links $ \target -> do
@@ -52,7 +56,7 @@ ledgerEntry line = do
   digest <- parseSHA256 hex
   path <- stripPrefix "  " rest
   -- The Markdown ledger uses lowercase GNU sha256sum rows.
-  if null path || show digest /= hex
+  if null path || any isSpace path || show digest /= hex
     then Nothing
     else Just (Expected path digest Nothing)
 
