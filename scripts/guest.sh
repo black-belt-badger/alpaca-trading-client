@@ -27,7 +27,10 @@ mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev
 export OPENSSL_CONF=/dev/null
-if unshare -nm sh /namespace.sh /contracts /peer.py "$(readlink /proc/self/ns/net)" "$(readlink /proc/self/ns/mnt)"; then echo PEER_SUITE_COMPLETE; fi
+run_phase() {
+    unshare -nm sh /namespace.sh /contracts /peer.py "$(readlink /proc/self/ns/net)" "$(readlink /proc/self/ns/mnt)" "$1"
+}
+if run_phase ordinary && run_phase transport; then echo PEER_SUITE_COMPLETE; fi
 poweroff -f
 INIT
 chmod +x "$root/init"

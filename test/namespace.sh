@@ -16,4 +16,21 @@ touch bundle
 mount --bind "$tmp/hosts" /etc/hosts
 mount --bind "$tmp/nsswitch" /etc/nsswitch.conf
 mount --bind "$tmp/bundle" /etc/ssl/certs/ca-certificates.crt
-python3 -I -B -u "$2" "$1"
+case "$5" in
+    ordinary)
+        printf '[req]\ndistinguished_name=dn\n[dn]\n' >conf
+        host=paper-api.alpaca.markets
+        for ca in bundle unknown; do
+            openssl req -config conf -new -x509 -nodes -days 1 -subj "/CN=fixture-$ca" -newkey ec \
+                -pkeyopt ec_paramgen_curve:prime256v1 -addext basicConstraints=critical,CA:TRUE -keyout "$ca.key" -out "$ca"
+        done
+        openssl req -config conf -new -nodes -subj "/CN=$host" -newkey ec \
+            -pkeyopt ec_paramgen_curve:prime256v1 -keyout leaf.key -out request
+        printf 'subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\n' "$host" >ext
+        openssl x509 -req -in request -CA bundle -CAkey bundle.key -days 1 -set_serial 15 -extfile ext -out leaf
+        "$1" ordinary-peer
+        test ! -e no-key-log
+        ;;
+    transport) python3 -I -B -u "$2" "$1" ;;
+    *) exit 2 ;;
+esac

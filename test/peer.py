@@ -92,33 +92,6 @@ environment.update(APCA_API_BASE_URL="http://127.0.0.1:8080", APCA_API_KEY_ID="p
 child = subprocess.Popen([sys.argv[1], "peer"], env=environment, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
 
-uid = "21212121-3456-789a-bcde-ffabccddeeff"
-lookup = "orders:by_client_order_id?client_order_id="
-start = "2032-03-04T01%3A02%3A03Z"
-end = "2032-03-04T02%3A03%3A04Z"
-targets = [
-    "account", "clock", "assets", "assets/AB%2FCD", "positions", "positions/Q.X",
-    "orders", "orders/" + uid + "?nested=false", lookup + "mark%2B%20%25%3D%CE%BB%26",
-    lookup + "test%252Fcase", lookup + "x", lookup + "x"*128, "orders/" + uid,
-    "orders/" + uid + "?nested=true", "assets/" + uid, "positions/CD%2FEF",
-    "assets?status=active", "assets?asset_class=crypto", "assets?exchange=ARCA,NYSE",
-    "assets?attributes=ipo,has_options", "assets?status=inactive&asset_class=us_index&exchange=INDEX&attributes=ipo",
-    "orders?status=open", "orders?status=closed", "orders?limit=1", "orders?limit=500",
-    "orders?after=" + start, "orders?until=" + end, "orders?direction=asc",
-    "orders?nested=false", "orders?symbols=AA,A%2BB%20%26%CE%BB", "orders?side=buy",
-    "orders?asset_class=us_equity,crypto", "orders?before_order_id=A%26%3D", "orders?after_order_id=B%25",
-    f"orders?status=all&limit=1&after={start}&until={end}&direction=desc&nested=true&symbols=AB,CD&side=sell&asset_class=all"
-]
-order = b'{"type":"limit","notional":null,"time_in_force":"gtc"}'
-bodies = [
-    b'{"id":"22222222-3333-4444-5555-666666666666","status":"SYNTH","equity":"432.123"}',
-    b'{"timestamp":"2032-01-03T11:00:00Z","is_open":true,"next_open":"2032-01-04T10:00:00Z","next_close":"2032-01-03T19:00:00Z"}',
-    b'[]',
-    b'{"id":"22222222-3333-4444-5555-666666666667","class":"crypto","exchange":"CRYPTO","symbol":"AB/CD","name":"Pair","status":"inactive","tradable":false,"marginable":false,"shortable":false,"fractionable":false}',
-    b'[]',
-    b'{"asset_id":"22222222-3333-4444-5555-666666666668","symbol":"Q.X","asset_class":"us_equity","exchange":"","asset_marginable":false,"qty":"3","side":"short","cost_basis":"3","market_value":"3","avg_entry_price":"1","current_price":"1","lastday_price":"1","change_today":"0","unrealized_pl":"0","unrealized_plpc":"0","unrealized_intraday_pl":"0","unrealized_intraday_plpc":"0"}',
-    b'[]', order, order
-]
 attempts = requests = 0
 
 
@@ -143,23 +116,23 @@ def answer(expected):
     require(not Path("no-key-log").exists(), "unexpected key log")
 
 
-def check_request(tls, index, receive):
+def check_request(tls, receive):
     global requests
     data = b""
     while b"\r\n\r\n" not in data:
         part = receive()
         require(part and len(data) < 4096, "incomplete request")
         data += part
-    wanted = (f"GET /v2/{targets[index]} HTTP/1.1\r\nHost: {HOST}\r\n"
+    wanted = (f"GET /v2/positions HTTP/1.1\r\nHost: {HOST}\r\n"
               "Connection: close\r\nAccept-Encoding: identity\r\n"
               "APCA-API-KEY-ID: fixture+key\r\nAPCA-API-SECRET-KEY: fixture%secret\r\n\r\n")
     require(data == wanted.encode() and tls.pending() == 0, "wire mismatch")
     requests += 1
 
 
-def exercise(wire, expected, index=4, mode="ordinary", context=good, clean=False, split_at=None):
+def exercise(wire, expected, mode="ordinary", context=good, clean=False, split_at=None):
     global attempts
-    command(f"{index} {mode}")
+    command(f"4 {mode}")
     with origin.accept()[0] as raw:
         attempts += 1
         raw.settimeout(8)
@@ -170,7 +143,7 @@ def exercise(wire, expected, index=4, mode="ordinary", context=good, clean=False
         else:
             with tls:
                 require(context is good, "bad certificate accepted")
-                check_request(tls, index, lambda: tls.recv(4096))
+                check_request(tls, lambda: tls.recv(4096))
                 if split_at is not None:
                     # Queue two TLS records in one TCP transmission. Keep
                     # the connection open until the client finishes.
@@ -231,7 +204,7 @@ def queued_record(frame, split, extra=False, mode="ordinary"):
                     return result
 
         drive(tls.do_handshake)
-        check_request(tls, 4, lambda: drive(lambda: tls.read(4096)))
+        check_request(tls, lambda: drive(lambda: tls.read(4096)))
         require(sni == [HOST], "SNI")
         sni.clear()
         tls.write(frame)
@@ -267,39 +240,7 @@ def reply(status, body=b"[]", more=b""):
 
 
 ok = "Success 200"
-hints = b"x-Ratelimit-LIMIT: 7\r\nX-RateLimit-Remaining: 0\r\nX-Ratelimit-Reset: 99\r\n"
 early = b"HTTP/1.1 103 Early Hints\r\nLink: </ignored>\r\nX-RateLimit-Limit: 3\r\n\r\n"
-for i, body in enumerate(bodies):
-    exercise(early + reply(200, body, hints), ok, i, "rates")
-    exercise(early + reply(429, body, hints), "Failure 429 Throttled", i, "rates")
-    exercise(early + reply(500, body, hints), "Failure 500 ServerFailure", i)
-print("PASS nine routes with 103 followed by 200/429/500")
-for i in range(9, len(targets)):
-    exercise(reply(403), "Failure 403 Forbidden", i)
-print("PASS query combinations and exact request bytes")
-exercise(reply(200, b"[" + order + b"]"), ok, 23)
-for code, category in [(101, "UnexpectedStatus"), (204, "UnexpectedSuccess"), (207, "UnexpectedSuccess"),
-                       (400, "ClientFailure"), (401, "Authentication"), (403, "Forbidden"),
-                       (404, "NotFound"), (422, "ClientFailure"), (429, "Throttled"),
-                       (503, "ServerFailure"), (600, "UnexpectedStatus")]:
-    exercise(reply(code, b"private-message{"), f"Failure {code} {category}")
-for code, location in zip([301, 302, 303, 307, 308],
-                          ["http://127.0.0.1:8080/", "https://api.alpaca.markets/",
-                           "https://paper-api.alpaca.markets.invalid/", "https://127.0.0.1:8080/", "/v2/account"]):
-    exercise(reply(code, b"[]", f"Location: {location}\r\nSet-Cookie: x=y\r\n".encode()),
-             f"Failure {code} Redirect")
-exercise(reply(200, more=b"Set-Cookie: x=y\r\nConnection: keep-alive\r\n"), ok)
-exercise(reply(200), ok)
-good.maximum_version = ssl.TLSVersion.TLSv1_2
-exercise(reply(200), ok)
-good.maximum_version = ssl.TLSVersion.TLSv1_3
-exercise(reply(200, more=b"X-RateLimit-Limit: 7\r\nx-ratelimit-remaining: 8\r\nX-RateLimit-Reset: -1\r\n"),
-         ok, mode="badRates")
-exercise(reply(429, more=hints + b"X-RateLimit-Remaining: 2\r\nX-RateLimit-Reset: abc\r\n"),
-         "Failure 429 Throttled", mode="badRates")
-for body in (b"", b"{", b"[{}]", b"null"):
-    exercise(reply(200, body), "Failure 200 MalformedSuccess")
-print("PASS status, redirects, stale connection, rates and malformed projections")
 
 line = b"HTTP/1.1 200 OK\r\n"
 chunked = line + b"Transfer-Encoding: chunked\r\n\r\n"

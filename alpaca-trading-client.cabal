@@ -99,6 +99,7 @@ test-suite contracts
   type: exitcode-stdio-1.0
   main-is: Main.hs
   other-modules:
+      OrdinaryPeer
       Alpaca.Trading.Paper
       Alpaca.Trading.Paper.Dispatch
       Alpaca.Trading.Paper.Engine

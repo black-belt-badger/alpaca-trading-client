@@ -155,12 +155,14 @@ with `sha256sum`. Keep the build logs local.
 
 The test suite requires Linux user, mount and network namespaces,
 util-linux, iproute2, Python 3, OpenSSL and bash. It creates private
-mounts for files-only resolution and synthetic trust. On a restricted
+mounts for files-only resolution and synthetic trust. The Haskell peer checks
+ordinary requests and responses. A second namespace runs the Python peer
+for transport, certificate, timeout and cancellation cases. On a restricted
 host with no socket access, set PAPER_TEST_KERNEL to an absolute path
 to a readable Debian amd64 kernel with built-in initramfs, serial and
 namespace support. This uses QEMU x86_64 TCG without a network adapter,
 BusyBox, cpio and Debian Python 3.13 to run the same suite inside a
-fresh guest namespace. Neither path changes host networking or trust.
+pair of fresh guest namespaces. Neither path changes host networking or trust.
 
 From the Client root, use a temporary directory outside both sources.
 Pass the two original absolute archive paths and the independently
