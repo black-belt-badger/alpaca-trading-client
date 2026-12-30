@@ -116,6 +116,11 @@ checkLinks checker bundle = withSystemTempDirectory "client-doc-links" $ \stage 
                 | a <- attrs, key <- ["href", "src"], Just ref <- [Map.lookup key a],
                   not (any (`T.isPrefixOf` ref) ["/", "http:", "https:"])]
         escape = T.replace "<" "&lt;" . T.replace "\"" "&quot;" . T.replace "&" "&amp;"
+    -- The shared Markdown checker also accepts links to directories. Haddock
+    -- href/src references in this bundle must resolve to regular files.
+    forM_ links $ \url -> do
+      exists <- doesFileExist (bundle </> T.unpack (T.takeWhile (/= '#') url))
+      require exists ("missing local documentation target " ++ T.unpack url)
     IO.writeFile (stage </> file ++ ".md")
       (T.unlines ["<a href=\"" <> escape url <> "\">reference</a>" | url <- links])
   callProcess checker ["check-markdown", stage]
