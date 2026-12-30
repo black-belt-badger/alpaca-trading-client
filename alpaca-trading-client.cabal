@@ -38,7 +38,7 @@ extra-source-files:
     scripts/isolated.sh
     scripts/replay.sh
     scripts/Inventory.hs
-    scripts/documentation.py
+    scripts/Documentation.hs
     test/peer.py
     test/namespace.sh
 extra-doc-files:
