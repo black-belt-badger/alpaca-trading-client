@@ -22,7 +22,7 @@ approved :: R.TradingRead a -> B.ByteString -> Bool
 approved r prefix =
   R.method r == "GET" && canonical (R.path r) (R.query r)
   && prefix == "GET " <> encodeUtf8 (R.path r <> suffix) <> " HTTP/1.1\r\n"
-            <> "Host: paper-api.alpaca.markets\r\nConnection: close\r\nAccept-Encoding: identity\r\n"
+            <> "Host: " <> host <> "\r\nConnection: close\r\nAccept-Encoding: identity\r\n"
   where
     suffix = case R.query r of
       [] -> ""
