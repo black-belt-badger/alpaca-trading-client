@@ -164,6 +164,22 @@ namespace support. This uses QEMU x86_64 TCG without a network adapter,
 BusyBox, cpio and Debian Python 3.13 to run the same suite inside a
 pair of fresh guest namespaces. Neither path changes host networking or trust.
 
+The Python guard checks the Git index and the Cabal and Stack source distributions
+against the reviewed policy in the repository root. The remaining peer is
+`test/peer.py`. Each manifest names it explicitly. Both launch paths pass it
+to `test/namespace.sh`, which starts the interpreter. The guest also copies
+the interpreter and its runtime. The fixture ledger covers the launcher scripts.
+
+From a clean checkout with the released API sibling present, use a fresh
+output directory and the full comparison commit from the target branch:
+
+```sh
+cabal sdist --ignore-project --output-directory="$OUT/cabal"
+stack --system-ghc --no-install-ghc --lock-file=error-on-write sdist . --tar-dir "$OUT/stack"
+archive=alpaca-trading-client-0.1.0.0.tar.gz
+bash scripts/check-python.sh "$BASE" "$OUT/cabal/$archive" "$OUT/stack/$archive"
+```
+
 From the Client root, use a temporary directory outside both sources.
 Pass the two original absolute archive paths and the independently
 recorded Client hash to replay. Example with shell variables API, CLIENT

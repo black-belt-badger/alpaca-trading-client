@@ -8,7 +8,7 @@ tools retain their own terms.
 
 * test/Main.hs invents inputs, refusals and redaction markers.
   test/OrdinaryPeer.hs supplies independent wire targets and ordinary replies.
-  test/peer.py supplies the remaining transport and certificate cases. Both
+  The Python peer supplies the remaining transport and certificate cases. Both
   peers check the outbound request and watch for unexpected connections.
   No captured traffic or provider payloads. The namespace and guest scripts
   use disposable trust material generated with OpenSSL during testing.
@@ -30,7 +30,7 @@ The post-release check pins the public paper hostname in the local assertions.
 
 ```
 1aad3839bbf564b5ad58d5e4d2f374765198d401d913f8002aab11ded9490644  CHANGELOG.md
-eb4036cb8c20fab02f5e4c9bbc7010f42de179a9045637189fff3f2126fe4281  GUIDE.md
+5f05dbafe78cd27d8120c80e99cbafc1f2d901f298b4a1c04b6bd42e648d4bac  GUIDE.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  LICENSE
 e87768bb7f37f8b4d4c38ed3712855a39838ec5a2999d4a571ec9206f235477a  README.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  examples/offline-consumer/LICENSE
@@ -46,6 +46,7 @@ ca103c8779b8d512e66b4a40a3d42154356dd448be078d19ab7ed56b9357bd90  offline/Alpaca
 2b1bc1d361e96f4d8de85806adcc62b9f3ff081421aad9af6f933dbc1fd6b3e4  scripts/Documentation.hs
 f6f0d2f855b3ef4fcc50cb78127d3d3159330a454cffbc8fecd0ee5bfb2390b9  scripts/InstallPlan.hs
 98136fb104aac3c67ad88e38bb3f018e5cfe22af918a4e41c601e6f531872c77  scripts/Inventory.hs
+231882f4fe6b6637a164b42122cc65eb40c6834314b1449e316ccc94ab8cd2d5  scripts/check-python.sh
 739ced1014290f7bd570207a0f471d07440783ddc0feced20359e491a3c2f976  scripts/check-source.sh
 e3e31cfa454d25d9e01c6358a68bc2f1c0c2b3ed1e1d0d08180e3567203b0df0  scripts/guest.sh
 b9751862833a9ebb8b6561aae89410dbf8e3394a9e973e7cb28e09791d11e354  scripts/installed.sh

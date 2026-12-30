@@ -11,3 +11,6 @@ extra-deps:
 - git: https://github.com/black-belt-badger/haskell-verification-tools.git
   commit: fea52dc0411eb53ff1543d8d27f0826af2f0e34f
   subdirs: [cabal-origin]
+- git: https://github.com/black-belt-badger/haskell-verification-tools.git
+  commit: c1c7c9ee3c836aaab9975f8d2d08b8297e173105
+  subdirs: [python-guard]

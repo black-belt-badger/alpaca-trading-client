@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: unshare -Urn true
       - name: Install the Markdown renderer
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmark-gfm
@@ -32,6 +33,13 @@ jobs:
           mkdir ../alpaca-trading-api
           tar xzf "$api" --strip-components=1 -C ../alpaca-trading-api
           cabal sdist --ignore-project --output-directory="$RUNNER_TEMP"
+      - name: Check staged and shipped Python against the target policy
+        env:
+          GUARD_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          stack --system-ghc --no-install-ghc --lock-file=error-on-write sdist . --tar-dir "$RUNNER_TEMP/stack-sdist"
+          archive=alpaca-trading-client-0.1.0.0.tar.gz
+          bash scripts/check-python.sh "$GUARD_BASE" "$RUNNER_TEMP/$archive" "$RUNNER_TEMP/stack-sdist/$archive"
       - name: Prepare locked dependencies
         run: |
           cabal update --ignore-project
@@ -43,4 +51,4 @@ jobs:
           cabal build all --only-dependencies --enable-tests
       - name: Replay both archives in an isolated network namespace
         run: |
-          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             64246cdc9898bf381ecccf2325fc3e77a39791a82d8e0ab1c64d87681a09b29a
+          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             bf0f32fc4906caa4cb1f4ae2d6775c2325432b95daeb1db85dc03f902041650b
