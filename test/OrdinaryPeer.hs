@@ -101,8 +101,11 @@ canary listener = bracket (socket AF_INET Stream defaultProtocol) close $ \probe
   Net.sendAll probe "probe"
   pending listener >>= ensure "connection counter canary"
   bracket (fst <$> accept listener) close $ \sock -> do
-    bytes <- Net.recv sock 5
-    ensure "sink canary" (bytes == "probe")
+    let receive expected = unless (B.null expected) $ do
+          part <- Net.recv sock (B.length expected)
+          ensure "sink canary" (not (B.null part) && part `B.isPrefixOf` expected)
+          receive (B.drop (B.length part) expected)
+    receive "probe"
 
 data Peer = Peer
   { originSocket :: Socket
@@ -192,7 +195,7 @@ runOrdinary = do
     let listeners = [origin,proxy,redirect]
     mapM_ canary listeners
     quiet listeners
-    withCreateProcess child $ \stdinPipe stdoutPipe stderrPipe process -> do
+    completed <- withCreateProcess child $ \stdinPipe stdoutPipe stderrPipe process -> do
       let pipe = maybe (fail "missing child pipe") pure
       input <- pipe stdinPipe
       output <- pipe stdoutPipe
@@ -200,12 +203,13 @@ runOrdinary = do
       hSetBuffering input LineBuffering
       count <- newIORef 0
       ordinaryCases (Peer origin listeners input output count params)
-      completed <- readIORef count
-      putStrLn ("PASS ordinary Haskell peer, " ++ show completed ++ " connections and exact requests")
       hClose input
       ended <- timeout 5000000 (waitForProcess process)
       ensure "child exit" (ended == Just ExitSuccess)
       hIsEOF output >>= ensure "unexpected child stdout"
       hIsEOF err >>= ensure "unexpected child stderr"
+      readIORef count
     threadDelay 50000
     quiet listeners
+    ensure "ordinary contract case count" (completed == 79)
+    putStrLn ("PASS ordinary Haskell peer, " ++ show completed ++ " connections and exact requests")
