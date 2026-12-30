@@ -31,7 +31,7 @@ extra-source-files:
 - scripts/Inventory.hs
 - scripts/InstallPlan.hs
 - scripts/Documentation.hs
-- test/*.py
+- test/peer.py
 - test/*.sh
 dependencies:
 - base >= 4.20 && < 4.21
