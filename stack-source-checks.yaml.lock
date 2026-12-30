@@ -30,6 +30,19 @@ packages:
     commit: 8b88164472a4ed266a78a8a1a085297c97f2e482
     git: https://github.com/black-belt-badger/haskell-verification-tools.git
     subdir: haddock-bundles
+- completed:
+    commit: fea52dc0411eb53ff1543d8d27f0826af2f0e34f
+    git: https://github.com/black-belt-badger/haskell-verification-tools.git
+    name: cabal-origin
+    pantry-tree:
+      sha256: 4865f9d425eb34eb1357019667ec0a0a63fa602c9f6cfaab6d19cf4cf6dd7e04
+      size: 432
+    subdir: cabal-origin
+    version: 0.1.0.0
+  original:
+    commit: fea52dc0411eb53ff1543d8d27f0826af2f0e34f
+    git: https://github.com/black-belt-badger/haskell-verification-tools.git
+    subdir: cabal-origin
 snapshots:
 - completed:
     sha256: 41f9239dc333bda1509499cc8449dd196a10b2c78cb0a0ceed63a0eedb2bea2c

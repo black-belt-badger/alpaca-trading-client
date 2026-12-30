@@ -8,35 +8,10 @@ prefix=$out/installed
 ghc-pkg init "$db"
 cp dist-newstyle/cache/plan.json "$out/plan.json"
 cabal path --output-format=json >"$out/paths.json"
-python3 - "$out" <<'PY'
-from pathlib import Path
-import json, shutil, sys
-out = Path(sys.argv[1])
-store = Path(json.loads((out/'paths.json').read_text())['compiler']['store-path'])
-units = json.loads((out/'plan.json').read_text())['install-plan']
-local = {}
-for unit in units:
-    name = unit['pkg-name']
-    if name.startswith('alpaca-'):
-        assert unit['style'] == 'local' and unit['pkg-version'] == '0.1.0.0'
-        assert Path(unit['pkg-src']['path']).resolve() == out/name
-        if unit['component-name'] == 'lib':
-            local[name] = unit
-assert local['alpaca-trading-api']['id'] in local['alpaca-trading-client']['depends']
-# Exclude unrelated components in the solver plan (including executable
-# build tools, which have no library registration).
-by_id = {unit['id']: unit for unit in units}
-needed = {dep for lib in local.values() for dep in lib['depends']}
-seen = set()
-while needed:
-    key = needed.pop()
-    unit = by_id[key]
-    if key in seen or unit['type'] == 'pre-existing' or unit.get('style') == 'local':
-        continue
-    seen.add(key)
-    shutil.copy(store/'package.db'/(key+'.conf'), out/'db')
-    needed.update(unit.get('depends', []))
-PY
+stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write \
+    exec -- runghc -package=aeson -package=cabal-origin -package=Cabal-syntax -Wall -Werror \
+    scripts/InstallPlan.hs "$out"
+
 pkg=(ghc-pkg --no-user-package-db --package-db="$db")
 "${pkg[@]}" recache
 printf 'import Distribution.Simple\nmain = defaultMain\n' >"$out/Setup.hs"
