@@ -146,7 +146,7 @@ reply code body headers = "HTTP/1.1 " <> decimal code <> " Synthetic\r\nContent-
 
 ordinaryCases :: Peer -> IO ()
 ordinaryCases peer = do
-  let rates = "x-Ratelimit-LIMIT: 7\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 99\r\n"
+  let rates = "x-Ratelimit-LIMIT: 7\r\nX-RateLimit-Remaining: 0\r\nX-Ratelimit-Reset: 99\r\n"
       early = "HTTP/1.1 103 Early Hints\r\nLink: </ignored>\r\nX-RateLimit-Limit: 3\r\n\r\n"
       ok = "Success 200"
       run = exercise peer
