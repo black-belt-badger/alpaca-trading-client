@@ -32,11 +32,14 @@ main = do
       let paths = bundle </> "src/Paths_alpaca_trading_client.html"
       exists <- doesFileExist paths
       when exists (removeFile paths)
-      raw <- IO.readFile (bundle </> page)
+      raw <- readDocument (bundle </> page)
       IO.writeFile (bundle </> page) (repair raw)
       checkLinks checker bundle
       putStrLn "PASS HTML exports, Hoogle, API references and local documentation links"
     _ -> die "Usage: Documentation.hs HADDOCK_BUNDLES CABAL_BUNDLE STACK_DOCS"
+
+readDocument :: FilePath -> IO Text
+readDocument path = T.replace "\r" "\n" . T.replace "\r\n" "\n" <$> IO.readFile path
 
 page :: FilePath
 page = "Alpaca-Trading-Paper.html"
@@ -46,8 +49,8 @@ require ok message = unless ok (die message)
 
 checkGuide :: IO ()
 checkGuide = do
-  guide <- T.lines <$> IO.readFile "GUIDE.md"
-  caller <- IO.readFile "examples/offline-consumer/app/Main.hs"
+  guide <- T.lines <$> readDocument "GUIDE.md"
+  caller <- readDocument "examples/offline-consumer/app/Main.hs"
   case break (== "```haskell") guide of
     (_, _ : rest) | (code, _ : trailing) <- break (== "```") rest
                   , "```haskell" `notElem` trailing ->
@@ -56,7 +59,7 @@ checkGuide = do
 
 attributes :: FilePath -> IO [Map.Map XML.Name Text]
 attributes path = do
-  raw <- IO.readFile path
+  raw <- readDocument path
   let bytes = Lazy.fromStrict (UTF8.encodeUtf8 (T.replace "&nbsp;" " " raw))
   doc <- either (die . ((path ++ ": ") ++) . show) pure (XML.parseLBS XML.def bytes)
   let walk element = XML.elementAttributes element :
@@ -73,7 +76,7 @@ checkDocs root apiRoot = do
   let ids = Set.fromList [i | a <- attrs, Just i <- [Map.lookup "id" a],
                              any (`T.isPrefixOf` i) ["t:", "v:"]]
   require (ids == expected) ("unexpected public surface in " ++ root)
-  declarations <- T.lines <$> IO.readFile (root </> "alpaca-trading-client.txt")
+  declarations <- T.lines <$> readDocument (root </> "alpaca-trading-client.txt")
   forM_ (types ++ values) $ \name ->
     require (any (\line -> line == "data " <> name || (name <> " :: ") `T.isPrefixOf` line) declarations)
       ("missing Hoogle export " ++ T.unpack name)
