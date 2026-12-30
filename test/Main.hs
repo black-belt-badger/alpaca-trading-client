@@ -1,6 +1,7 @@
 {-# LANGUAGE GADTs #-}
 module Main where
 
+import qualified OrdinaryPeer
 import Alpaca.Trading.Account (account)
 import Alpaca.Trading.Assets
 import Alpaca.Trading.Clock (clock)
@@ -202,6 +203,7 @@ main = do
   args <- getArgs
   case args of
     ["peer"] -> child
+    ["ordinary-peer"] -> OrdinaryPeer.runOrdinary
     [] -> do
       local
       binary <- getExecutablePath
