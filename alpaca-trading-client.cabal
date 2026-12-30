@@ -48,6 +48,11 @@ source-repository head
   type: git
   location: https://github.com/black-belt-badger/alpaca-trading-client
 
+flag offline-replay
+  description: Enable synthetic order-update replay with the local sibling API
+  manual: True
+  default: False
+
 library
   exposed-modules:
       Alpaca.Trading.Paper
@@ -55,9 +60,6 @@ library
       Alpaca.Trading.Paper.Dispatch
       Alpaca.Trading.Paper.Engine
       Alpaca.Trading.Paper.Response
-      Paths_alpaca_trading_client
-  autogen-modules:
-      Paths_alpaca_trading_client
   hs-source-dirs:
       src
   default-extensions:
@@ -73,6 +75,21 @@ library
     , text ==2.1.*
     , tls ==2.6.5
   default-language: Haskell2010
+  if flag(offline-replay)
+    exposed-modules:
+        Alpaca.Trading.Paper.Offline
+    other-modules:
+        Alpaca.Trading.Paper.Offline.Driver
+        Alpaca.Trading.Paper.Offline.Orders
+        Alpaca.Trading.Paper.Offline.PeerWire
+        Alpaca.Trading.Paper.Offline.Replay
+        Alpaca.Trading.Paper.Offline.Session
+    hs-source-dirs:
+        offline
+    build-depends:
+        containers ==0.7.*
+      , stm ==2.5.*
+      , time ==1.12.*
 
 test-suite contracts
   type: exitcode-stdio-1.0
@@ -102,3 +119,46 @@ test-suite contracts
     , text ==2.1.*
     , tls ==2.6.5
   default-language: Haskell2010
+
+test-suite offline-order-updates
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  other-modules:
+      WireTest
+      Alpaca.Trading.Paper.Offline
+      Alpaca.Trading.Paper.Offline.Driver
+      Alpaca.Trading.Paper.Offline.Orders
+      Alpaca.Trading.Paper.Offline.PeerWire
+      Alpaca.Trading.Paper.Offline.Replay
+      Alpaca.Trading.Paper.Offline.Session
+      Alpaca.Trading.Paper
+      Alpaca.Trading.Paper.Dispatch
+      Alpaca.Trading.Paper.Engine
+      Alpaca.Trading.Paper.Response
+      Paths_alpaca_trading_client
+  autogen-modules:
+      Paths_alpaca_trading_client
+  hs-source-dirs:
+      test-offline
+      offline
+      src
+  default-extensions:
+      OverloadedStrings
+  ghc-options: -Wall -threaded
+  build-depends:
+      alpaca-trading-api >=0.1.0.0 && <0.2
+    , async >=2.2.5 && <2.3
+    , base ==4.20.*
+    , bytestring ==0.12.*
+    , crypton-x509-store ==1.10.2
+    , network >=3.2.14 && <3.3
+    , text ==2.1.*
+    , tls ==2.6.5
+  default-language: Haskell2010
+  if flag(offline-replay)
+    build-depends:
+        containers ==0.7.*
+      , stm ==2.5.*
+      , time ==1.12.*
+  else
+    buildable: False

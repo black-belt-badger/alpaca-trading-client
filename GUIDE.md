@@ -90,6 +90,22 @@ Other statuses return the API classification immediately after headers,
 without parsing their entities. Local failures retain a known final status.
 Invalid JSON or projection on 200 gives MalformedSuccess.
 
+## Synthetic order-update replay
+
+Enable the manual `offline-replay` Cabal flag when building together with
+the candidate API sibling. The `Alpaca.Trading.Paper.Offline` module runs
+invented trade updates and read-only reconciliation on a scripted clock.
+The scenario recovers two final REST-confirmed views through a disconnect.
+Both runs reach the same exact views, while one lacks an execution seen in
+the other. The execution cache is advisory and has a fixed retention limit.
+
+The companion Demo's combined build script runs the finite matrix and an
+isolated loopback peer. The managed driver joins its synthetic workers on
+stop. The loopback peer uses one reader per epoch, checks full requests
+and reconnects on EOF. REST results use the existing one-shot response engine. The offline module uses no account
+credentials. The flag defaults to disabled for builds against the
+published API archive.
+
 ## Install from source archives
 
 This independent project is not affiliated with or endorsed by Alpaca.

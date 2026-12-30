@@ -19,7 +19,7 @@ expected = {path: digest for digest, path in records}
 if len(records) != len(expected):
     sys.exit("duplicate FIXTURES.md entries")
 actual = {str(p): hashlib.sha256(p.read_bytes()).hexdigest()
-          for folder in ("test", "examples", "scripts") for p in Path(folder).rglob("*")
+          for folder in ("offline", "test", "test-offline", "examples", "scripts") for p in Path(folder).rglob("*")
           if p.is_file() and not {".stack-work", "dist", "dist-newstyle"}.intersection(p.parts)}
 for name in docs:
     if name != "FIXTURES.md":

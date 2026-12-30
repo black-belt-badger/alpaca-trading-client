@@ -1,5 +1,5 @@
 module Alpaca.Trading.Paper.Engine
-  (PaperCredentials, CredentialError(..), paperCredentials, execute, deadline) where
+  (PaperCredentials, CredentialError(..), paperCredentials, execute, deadline, deadlineWithStatus) where
 
 import Alpaca.Trading.Paper.Dispatch (approved, host)
 import Alpaca.Trading.Paper.Response
@@ -39,12 +39,17 @@ paperCredentials key secret
 deadline :: Limits -> (IORef (Maybe Int) -> IO a) -> IO (Either PaperError a)
 deadline lim action = do
   final <- newIORef Nothing
+  deadlineWithStatus lim final (action final)
+
+-- The offline coordinator owns this same status cell when it drives the deadline.
+deadlineWithStatus :: Limits -> IORef (Maybe Int) -> IO a -> IO (Either PaperError a)
+deadlineWithStatus lim final action = do
   let failed e
         | Just err <- fromException e = pure (Left err)
         | Just (SomeAsyncException _) <- fromException e = throwIO e
         | otherwise = Left . TransportFailed <$> readIORef final
   result <- timeout (micros lim) $
-    withAsync ((Right <$> action final) `catch` failed) wait
+    withAsync ((Right <$> action) `catch` failed) wait
   maybe (Left . TimedOut <$> readIORef final) pure result
 
 execute :: Limits -> PaperCredentials -> TradingRead a -> IO (Either PaperError (Outcome a))
