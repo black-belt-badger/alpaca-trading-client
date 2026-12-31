@@ -44,7 +44,8 @@ runChanges keys buy common step respond quiet = do
         B.pack (show (B.length body)) <> "\r\n\r\n" <> body
       get uid = route "GET" uid <> "\r\n"
       ok = respond "200"
-      accepted = step patch (ok ack)
+      sparse = fst (B.breakSubstring ",\"replaces\":" ack) <> ",\"replaces\":null}"
+      accepted = step patch (ok sparse)
       pair a b = accepted >> step (get oldId) (ok a) >> step (get newId) (ok b)
       check label condition = unless condition (fail label)
       verify label action script matches = do
@@ -70,7 +71,11 @@ runChanges keys buy common step respond quiet = do
     (got, Just (result,first,second)) -> got == receipt && result == ReplacementRejected oldId newId &&
       cumulativeFill (trackedObservation first) == 10 && observedStatus (trackedObservation second) == Rejected
     _ -> False
-  forM_ [pair old ack, pair lost new, pair old original, pair original new,
+  verify "complete ack" replace (step patch (ok ack) >> step (get oldId) (ok old) >> step (get newId) (ok new))
+    $ \out -> case out of
+      (got, Just (result,_,_)) -> got == receipt && result == ReplacementObserved oldId newId
+      _ -> False
+  forM_ [pair old sparse,pair old ack, pair lost new, pair old original, pair original new,
          accepted >> step (get oldId) (respond "404" "{}"),
          accepted >> step (get oldId) (ok old) >> step (get newId) ""] $ \script ->
     verify "unverified pair" replace script unknown
@@ -99,7 +104,8 @@ runChanges keys buy common step respond quiet = do
   verify "refused and unavailable" cancelOrder
     (step (delete oldId) (respond "422" "{}") >> step (get oldId) (respond "404" "{}"))
     (outcome (RequestRejected 422) Unresolved 3)
-  forM_ [observed waiting,observed (snapshot False "canceled" "2" "04"),
+  let impossible = B.concatMap (\c -> if c == '9' then "1" else B.singleton c) final
+  forM_ [observed impossible,observed waiting,observed (snapshot False "canceled" "2" "04"),
          observed (snapshot True "canceled" "4" "04"), step (get oldId) ""] $ \lastRead ->
     verify "unresolved cancel" cancelOrder (sent >> observed waiting >> lastRead) $ \out@(_,_,order) ->
       outcome acknowledged Unresolved 3 out && observedStatus (trackedObservation order) == PendingCancel

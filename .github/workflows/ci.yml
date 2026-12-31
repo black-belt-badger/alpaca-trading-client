@@ -51,7 +51,7 @@ jobs:
           cabal build all --only-dependencies --enable-tests
       - name: Replay both archives in an isolated network namespace
         run: |
-          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             da646adf11ebed359c9cf21898e11dc5d4be2a49c753ab48504068520a2d6dda
+          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             7ccb7e6da58a4ab419d419719716e8fc1e08e06f9ffe2d9127dbb95a9f98ae45
       - name: Verify loopback replay and isolated paper stream, submission, replacement and cancellation
         run: |
           root="$RUNNER_TEMP/stream"
