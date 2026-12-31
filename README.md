@@ -1,14 +1,17 @@
 # alpaca-trading-client
 
 Version 0.1.0.0 for the nine typed paper reads in alpaca-trading-api.
-The only exposed module is Alpaca.Trading.Paper. It accepts explicit credentials
+The default build exposes only Alpaca.Trading.Paper. It accepts explicit credentials
 and a validated read. It does no account discovery, pagination, writes, streaming,
 automatic retries or environment-based configuration.
 
 Published on [Hackage][release] under the MIT license. The first commit
 (`8df5c89caa93acafe5fd9398b6e6dc941b0b5612`) contains the files from the original
 source archive. Its SHA-256 is `d39e9545ed8c0d4dafeee15b6d392799847064718838509ee90f308785b8425d`.
-The Git checkout also includes post-release maintenance and CI.
+The Git checkout adds two unreleased, disabled-by-default flags. The
+`offline-replay` flag provides synthetic scenarios. The `paper-stream`
+flag adds a bounded paper WebSocket observer, tested with local TLS peers only.
+Both require the matching API source described in the guide.
 
 [release]: https://hackage.haskell.org/package/alpaca-trading-client-0.1.0.0
 

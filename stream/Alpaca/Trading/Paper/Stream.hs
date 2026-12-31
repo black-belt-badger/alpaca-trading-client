@@ -1,0 +1,114 @@
+-- | Opt-in, bounded observation of one paper order. Requires a threaded runtime.
+-- Callbacks receive cumulative snapshots, never individual execution receipts.
+module Alpaca.Trading.Paper.Stream
+  ( watchPaperOrder, Decision(..), Result(..), Uncertainty(..) ) where
+
+import Alpaca.Trading.Orders (order)
+import Alpaca.Trading.Paper (readPaper)
+import Alpaca.Trading.Paper.Dispatch (host)
+import Alpaca.Trading.Paper.Engine (PaperCredentials(..), deadline, withPaperTLS)
+import Alpaca.Trading.Paper.Offline.Orders
+import Alpaca.Trading.Paper.Response (Limits(..), production)
+import Alpaca.Trading.Read (Outcome(..))
+import Alpaca.Trading.TradeUpdates
+import Control.Concurrent (threadDelay)
+import Data.Aeson (encode, object, (.=))
+import qualified Data.ByteString.Char8 as B
+import qualified Data.ByteString.Lazy as L
+import Data.Text (Text, toLower)
+import Data.Text.Encoding (decodeUtf8)
+import qualified Network.TLS as TLS
+import qualified Network.WebSockets as WS
+import Network.WebSockets.Stream (makeStream)
+
+-- | Return 'Stop' to end the observation without reconnecting.
+data Decision = Continue | Stop deriving (Eq, Show)
+
+-- | A recovered snapshot cannot restore a missed execution history.
+data Result = Stopped | UncertainOrder Uncertainty | RecoveredSnapshotOnly Snapshot
+  deriving Eq
+
+-- | No last-known value is promoted to a confirmed order on failure.
+data Uncertainty = InvalidOrder | ConnectionFailed | SubscriptionFailed
+                 | InvalidUpdate | RecoveryFailed
+  deriving (Eq, Show)
+
+-- | Connect to the fixed paper stream, authenticate and wait for an exact
+-- subscription acknowledgement. Deliver advancing snapshots for this UUID.
+-- After a lost receive, reconnect once and reconcile via one HTTPS GET.
+-- Each connection has a 90 second ceiling including callbacks, with 30 seconds
+-- per receive. Caller cancellation propagates. A callback failure ends the run.
+watchPaperOrder :: PaperCredentials -> Text -> (Snapshot -> IO Decision) -> IO Result
+watchPaperOrder credentials uid notify = case order uid Nothing of
+  Left _ -> pure (UncertainOrder InvalidOrder)
+  Right req -> do
+    first <- connectPaper credentials (observe (emptyOrder (toLower uid) req) {freshness = StreamObserved})
+    case first of
+      Finished result -> pure result
+      Lost tracked -> do
+        threadDelay 250000
+        again <- connectPaper credentials (const (recover tracked))
+        case again of
+          Finished result -> pure result
+          Lost _ -> pure (UncertainOrder RecoveryFailed)
+  where
+    observe tracked ws = do
+      incoming <- deadline production (const (receive ws))
+      case incoming of
+        Left _ -> pure (Lost tracked)
+        Right (Right (TradeUpdate (Just ident) event))
+          | ident /= key tracked -> observe tracked ws
+          | otherwise -> advance tracked ws event
+        Right (Right OtherStream) -> observe tracked ws
+        Right (Right (ListeningReply (Just ["trade_updates"]))) -> observe tracked ws
+        _ -> pure (Finished (UncertainOrder InvalidUpdate))
+    advance tracked ws event = do
+      let (updated, _) = applyTrade event tracked
+      case view updated of
+        _ | freshness updated == Uncertain -> pure (Finished (UncertainOrder InvalidUpdate))
+        Just current | generation updated /= generation tracked -> do
+          decision <- notify current
+          case decision of
+            Stop -> pure (Finished Stopped)
+            Continue -> observe updated ws
+        _ -> observe updated ws
+    recover tracked = do
+      response <- readPaper credentials (request tracked)
+      pure . Finished $ case response of
+        Right (Success _ value)
+          | Just current <- snapshot (key tracked) value
+          , Just confirmed <- consistent (view tracked) current -> RecoveredSnapshotOnly confirmed
+        _ -> UncertainOrder RecoveryFailed
+    consistent Nothing current = Just current
+    consistent (Just old) current
+      | snapshotTime current > snapshotTime old
+      , compareDecimal (snapshotQuantity current) (snapshotQuantity old) /= LT = Just current
+      | equivalentSnapshot current old && snapshotTime current == snapshotTime old = Just current
+      | otherwise = Nothing
+
+data Attempt = Lost Tracked | Finished Result
+
+receive :: WS.Connection -> IO (Either MessageError Message)
+receive ws = decodeMessage <$> WS.receiveData ws
+
+connectPaper :: PaperCredentials -> (WS.Connection -> IO Attempt) -> IO Attempt
+connectPaper (Credentials keyId secret) action = do
+  result <- deadline production{micros = 90000000} $ \_ -> withPaperTLS $ \ctx -> do
+    let readBlock = do
+          chunk <- TLS.recvData ctx
+          pure (if B.null chunk then Nothing else Just chunk)
+        limit = WS.SizeLimit (fromIntegral messageBytes)
+        options = WS.defaultConnectionOptions
+          { WS.connectionFramePayloadSizeLimit = limit, WS.connectionMessageDataSizeLimit = limit }
+    stream <- makeStream readBlock (mapM_ (TLS.sendData ctx))
+    WS.runClientWithStream stream (B.unpack host) "/stream" options [] $ \ws -> do
+      WS.sendTextData ws (encode (object ["action" .= ("auth" :: Text),
+        "key" .= decodeUtf8 keyId, "secret" .= decodeUtf8 secret]))
+      auth <- deadline production (const (receive ws))
+      if auth /= Right (Right (AuthorizationReply (Just Authenticated))) then refused
+      else do
+        WS.sendTextData ws ("{\"action\":\"listen\",\"data\":{\"streams\":[\"trade_updates\"]}}" :: L.ByteString)
+        ack <- deadline production (const (receive ws))
+        if ack == Right (Right (ListeningReply (Just ["trade_updates"]))) then action ws else refused
+  pure (either (const (Finished (UncertainOrder ConnectionFailed))) id result)
+  where refused = pure (Finished (UncertainOrder SubscriptionFailed))

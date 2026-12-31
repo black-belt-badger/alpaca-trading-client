@@ -51,8 +51,8 @@ jobs:
           cabal build all --only-dependencies --enable-tests
       - name: Replay both archives in an isolated network namespace
         run: |
-          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             c62d12ca47d095e46f0e4f63b5bef2e9a5c8de3d2d93e05e025f921bf46fa2f9
-      - name: Verify the opt-in loopback Client with the matching API
+          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             85da572d24a9cf9c402563c06753664efee60dd6aa118b9534e815d4d6eb9d81
+      - name: Verify loopback replay and the isolated paper TLS stream
         run: |
           root="$RUNNER_TEMP/stream"
           mkdir -p "$root"/alpaca-trading-{api,client}
@@ -62,6 +62,6 @@ jobs:
           tar xzf "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz" --strip-components=1 -C "$root/alpaca-trading-client"
           cd "$root/alpaca-trading-client"
           echo "offline: False" > cabal.project.local
-          cabal build --only-dependencies -foffline-replay test:offline-order-updates
+          cabal build --only-dependencies -foffline-replay -fpaper-stream test:offline-order-updates test:paper-stream-tls
           unshare -Urn bash -ec 'ip link set lo up
-            cabal test --offline -foffline-replay test:offline-order-updates --ghc-options=-Werror --test-show-details=direct'
+            cabal test --offline -foffline-replay -fpaper-stream test:offline-order-updates test:paper-stream-tls --ghc-options=-Werror --test-show-details=direct'

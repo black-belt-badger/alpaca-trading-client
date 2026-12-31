@@ -1,0 +1,166 @@
+module Main (main) where
+
+import Alpaca.Trading.Decimal (decimalText)
+import Alpaca.Trading.Paper
+import Alpaca.Trading.Paper.Stream
+import Alpaca.Trading.TradeUpdates (Snapshot(..))
+import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
+import Control.Concurrent.Async
+import Control.Exception (bracket)
+import Control.Monad (unless, forM_)
+import qualified Data.ByteString.Char8 as B
+import qualified Data.ByteString.Lazy as L
+import Data.IORef
+import qualified Network.Socket as S
+import qualified Network.TLS as TLS
+import qualified Network.WebSockets as WS
+import Network.WebSockets.Stream (makeStream)
+import System.Environment (getArgs, getExecutablePath)
+import System.Process (callProcess, readProcess)
+import System.Timeout (timeout)
+
+main :: IO ()
+main = do
+  args <- getArgs
+  case args of
+    [] -> do
+      binary <- getExecutablePath
+      let namespace kind = filter (/= '\n') <$> readProcess "readlink" ["/proc/self/ns/" ++ kind] ""
+      net <- namespace "net"
+      mnt <- namespace "mnt"
+      callProcess "env" ["-i","PATH=/usr/bin:/bin","unshare","-Urnm","--propagation","private",
+        "sh","test/namespace.sh",binary,"unused",net,mnt,"ordinary"]
+    ["ordinary-peer"] -> do
+      checkIsolation
+      timeout 30000000 run >>= check "stream suite deadline" . (== Just ())
+    _ -> fail "unexpected arguments"
+
+checkIsolation :: IO ()
+checkIsolation = do
+  devices <- drop 2 . lines <$> readFile "/proc/net/dev"
+  check "loopback only" (map (take 1 . words) devices == [["lo:"]])
+  readFile "/etc/hosts" >>= check "synthetic origin" . (== "127.0.0.1 paper-api.alpaca.markets\n")
+
+check :: String -> Bool -> IO ()
+check label ok = unless ok (fail label)
+
+host, auth, ack, partial, filled, stale, event :: B.ByteString
+host = "paper-api.alpaca.markets"
+auth = "{\"stream\":\"authorization\",\"data\":{\"action\":\"authenticate\",\"status\":\"authorized\"}}"
+ack = "{\"stream\":\"listening\",\"data\":{\"streams\":[\"trade_updates\"]}}"
+partial = body "partially_filled" "1" "02"
+filled = body "filled" "2" "03"
+stale = body "partially_filled" "0.5" "01"
+event = trade partial "exec1"
+
+body :: B.ByteString -> B.ByteString -> B.ByteString -> B.ByteString
+body status qty sec =
+  "{\"id\":\"10000000-0000-4000-8000-000000000001\",\"type\":\"limit\",\"time_in_force\":\"day\",\"notional\":null," <>
+  "\"status\":\"" <> status <> "\",\"filled_qty\":\"" <> qty <> "\",\"filled_avg_price\":\"12.50\"," <>
+  "\"updated_at\":\"2026-01-02T03:04:" <> sec <> "Z\"}"
+
+trade :: B.ByteString -> B.ByteString -> B.ByteString
+trade order ident =
+  "{\"stream\":\"trade_updates\",\"data\":{\"event\":\"partial_fill\",\"order\":" <> order <>
+  ",\"timestamp\":\"2026-01-02T03:04:02Z\",\"execution_id\":\"" <> ident <> "\",\"qty\":\"1\",\"price\":\"12.50\"}}"
+
+type Peer = (TLS.Context -> IO ()) -> IO ()
+
+serve :: S.Socket -> TLS.ServerParams -> Peer
+serve listener params action = bracket (fst <$> S.accept listener) S.close $ \socket -> do
+  ctx <- TLS.contextNew socket params
+  TLS.handshake ctx
+  TLS.getClientSNI ctx >>= check "paper SNI" . (== Just (B.unpack host))
+  action ctx
+
+subscribe :: Peer -> B.ByteString -> (WS.Connection -> IO ()) -> IO ()
+subscribe peer reply action = peer $ \ctx -> do
+  let readBlock = do
+        chunk <- TLS.recvData ctx
+        pure (if B.null chunk then Nothing else Just chunk)
+  stream <- makeStream readBlock (mapM_ (TLS.sendData ctx))
+  pending <- WS.makePendingConnectionFromStream stream WS.defaultConnectionOptions
+  let request = WS.pendingRequest pending
+  check "paper path and host" (WS.requestPath request == "/stream" &&
+    lookup "Host" (WS.requestHeaders request) == Just host)
+  ws <- WS.acceptRequest pending
+  WS.receiveData ws >>= check "auth" . (== ("{\"action\":\"auth\",\"key\":\"fixture-key\",\"secret\":\"fixture-secret\"}" :: B.ByteString))
+  WS.sendBinaryData ws auth
+  WS.receiveData ws >>= check "listen" . (== ("{\"action\":\"listen\",\"data\":{\"streams\":[\"trade_updates\"]}}" :: B.ByteString))
+  WS.sendBinaryData ws reply
+  action ws
+
+rest :: Peer -> B.ByteString -> B.ByteString -> IO ()
+rest peer code payload = peer $ \ctx -> do
+  let expected = "GET /v2/orders/10000000-0000-4000-8000-000000000001 HTTP/1.1\r\nHost: " <> host <>
+        "\r\nConnection: close\r\nAccept-Encoding: identity\r\nAPCA-API-KEY-ID: fixture-key\r\nAPCA-API-SECRET-KEY: fixture-secret\r\n\r\n"
+      collect wanted = unless (B.null wanted) $ do
+        bytes <- TLS.recvData ctx
+        check "recovery GET" (not (B.null bytes) && bytes `B.isPrefixOf` wanted)
+        collect (B.drop (B.length bytes) wanted)
+  collect expected
+  TLS.sendData ctx . L.fromStrict $ "HTTP/1.1 " <> code <> " Fixture\r\nContent-Length: " <>
+    B.pack (show (B.length payload)) <> "\r\n\r\n" <> payload
+
+run :: IO ()
+run = do
+  credential <- TLS.credentialLoadX509 "leaf" "leaf.key" >>= either fail pure
+  let defaults = TLS.defaultParamsServer
+      params = defaults{TLS.serverShared=(TLS.serverShared defaults){TLS.sharedCredentials=TLS.Credentials [credential]}}
+  keys <- either (const (fail "fixture credentials")) pure (paperCredentials "fixture-key" "fixture-secret")
+  bracket (S.socket S.AF_INET S.Stream S.defaultProtocol) S.close $ \listener -> do
+    S.bind listener (S.SockAddrInet 443 (S.tupleToHostAddress (127,0,0,1)))
+    S.listen listener 8
+    let peer = serve listener params
+        watch = watchPaperOrder keys "10000000-0000-4000-8000-000000000001"
+        unexpected _ = fail "unexpected callback"
+        quiet = do
+          extra <- timeout 20000 (S.accept listener)
+          case extra of
+            Nothing -> pure ()
+            Just (sock,_) -> S.close sock >> fail "extra connection"
+        dropped = subscribe peer ack $ \ws ->
+          mapM_ (WS.sendBinaryData ws) [event, event, trade stale "exec0"]
+    watchPaperOrder keys "invalid" unexpected >>= check "invalid UUID" . (== UncertainOrder InvalidOrder)
+    quiet
+    forM_ [("200",filled),("503","{}"),("200",stale),("200",let (a,b) = B.breakSubstring "000000000001" filled in a <> "000000000002" <> B.drop 12 b),("200","{}")] $ \(code,payload) -> do
+      observed <- newIORef []
+      let notify x = modifyIORef' observed (decimalText (snapshotQuantity x) :) >> pure Continue
+      (result,()) <- concurrently (watch notify) $ do
+        dropped
+        subscribe peer ack (const (rest peer code payload))
+      readIORef observed >>= check "one partial despite duplicate and late events" . (== ["1"])
+      if payload == filled then case result of
+        RecoveredSnapshotOnly x -> check "REST snapshot" (snapshotStatus x == "filled" && decimalText (snapshotQuantity x) == "2")
+        _ -> fail "expected REST recovery"
+      else check "uncertain after failed or stale GET" (result == UncertainOrder RecoveryFailed)
+      quiet
+    putStrLn "PASS fixed paper TLS, binary duplicate and late updates, one reconnect, one GET, failed and stale recovery"
+    let denied = subscribe peer "{\"stream\":\"listening\",\"data\":{\"streams\":[]}}" (const (pure ()))
+    forM_ [denied, dropped >> denied] $ \scenario -> do
+      (result,()) <- concurrently (watch (const (pure Continue))) scenario
+      check "ack required before observing or recovering" (result == UncertainOrder SubscriptionFailed)
+      quiet
+    (lost,()) <- concurrently (watch (const (pure Continue))) (dropped >> peer (const (pure ())))
+    check "second disconnect ends the run" (lost == UncertainOrder ConnectionFailed)
+    quiet
+    (stopped,()) <- concurrently (watch (const (pure Stop))) (subscribe peer ack (\ws -> WS.sendBinaryData ws event))
+    check "callback stop" (stopped == Stopped)
+    quiet
+    ready <- newEmptyMVar
+    withAsync (watch (\_ -> putMVar ready () >> pure Continue)) $ \worker ->
+      subscribe peer ack $ \ws -> do
+        WS.sendBinaryData ws event
+        takeMVar ready
+        cancel worker
+        waitCatch worker >>= check "caller cancellation" . either (const True) (const False)
+    quiet
+    -- Cancel while the recovery GET is waiting for its response.
+    withAsync (watch (const (pure Continue))) $ \worker -> do
+      dropped
+      subscribe peer ack $ \_ -> peer $ \ctx -> do
+        TLS.recvData ctx >>= check "recovery started" . B.isPrefixOf "GET /v2/orders/"
+        cancel worker
+        waitCatch worker >>= check "cancel recovery" . either (const True) (const False)
+    quiet
+    putStrLn "PASS subscription refusal, second loss, callback stop and cancellation during stream and recovery"
