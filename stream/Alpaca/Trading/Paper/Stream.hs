@@ -4,15 +4,18 @@ module Alpaca.Trading.Paper.Stream
   ( watchPaperOrder, Decision(..), Result(..), Uncertainty(..) ) where
 
 import Alpaca.Trading.Orders (order)
-import Alpaca.Trading.Paper (readPaper)
 import Alpaca.Trading.Paper.Dispatch (host)
-import Alpaca.Trading.Paper.Engine (PaperCredentials(..), deadline, withPaperTLS)
+import Alpaca.Trading.Paper.Engine (PaperCredentials(..), deadline, executeChecked, withPaperTLS)
 import Alpaca.Trading.Paper.Response (Limits(..), PaperError(TimedOut), production)
 import Alpaca.Trading.Read (Outcome(..), Token(..))
 import Alpaca.Trading.TradeUpdates
 import Control.Concurrent (threadDelay)
 import Control.Exception (catch, throwIO)
 import Control.Monad (unless, when)
+import Data.Aeson.Decoding.Text (textToTokens)
+import Data.Aeson.Decoding.Tokens
+import qualified Data.Set as Set
+import qualified Data.Text as T
 import Data.Bits ((.&.))
 import qualified Data.ByteString as Bytes
 import Data.Aeson (encode, object, (.=))
@@ -88,7 +91,7 @@ watchPaperOrder credentials uid notify = case order uid Nothing of
     advance _ _ _ _ = invalid
     invalid = pure (Finished (UncertainOrder InvalidUpdate))
     recover req tracked = do
-      response <- readPaper credentials req
+      response <- executeChecked unambiguous production{maxBody = messageBytes} credentials req
       pure . Finished $ case response of
         Right (Success _ value)
           | Just current <- snapshot uid value
@@ -248,3 +251,30 @@ validUpgrade raw = case B.split '\n' (B.dropEnd 4 raw) of
     validLine line = B.all (\c -> c == '\t' || c >= ' ' && c /= '\DEL') (stripCR line)
     trim = B.dropWhileEnd space . B.dropWhile space
     space c = c == ' ' || c == '\t'
+
+-- Check the original wire keys before the released read decoder builds
+-- an object. Match the API stream decoder's nesting and duplicate policy
+-- without changing the default readPaper operation.
+unambiguous :: B.ByteString -> Bool
+unambiguous bytes = case decodeUtf8' bytes of
+  Left _ -> False
+  Right input -> maybe False (T.all (\c -> c `elem` (" \t\n\r" :: String)))
+    (uniqueKeys 0 (textToTokens input))
+
+uniqueKeys :: Int -> Tokens k e -> Maybe k
+uniqueKeys depth tokens = case tokens of
+  TkLit _ next -> Just next
+  TkText _ next -> Just next
+  TkNumber _ next -> Just next
+  TkArrayOpen xs | depth < 16 -> items xs
+  TkRecordOpen xs | depth < 16 -> pairs Set.empty xs
+  _ -> Nothing
+  where
+    items (TkArrayEnd next) = Just next
+    items (TkItem item) = uniqueKeys (depth + 1) item >>= items
+    items (TkArrayErr _) = Nothing
+    pairs _ (TkRecordEnd next) = Just next
+    pairs keys (TkPair name value)
+      | Set.member name keys = Nothing
+      | otherwise = uniqueKeys (depth + 1) value >>= pairs (Set.insert name keys)
+    pairs _ (TkRecordErr _) = Nothing

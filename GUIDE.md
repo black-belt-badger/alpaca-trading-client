@@ -172,7 +172,9 @@ waits 250 ms and attempts one new subscription. Only after acknowledgement
 does it request one fresh order by ID. The observation then ends.
 `RecoveredSnapshotOnly` reports a matching, non-regressing REST snapshot.
 It cannot reconstruct missing fills. A failed, stale, malformed or
-mismatched read leaves the order uncertain. An unconfirmed subscription
+mismatched read leaves the order uncertain. Recovery also rejects duplicate
+JSON fields, nesting beyond 16 levels and bodies over 64 KiB before the
+usual projection. These extra limits apply only to recovery. An unconfirmed subscription
 also stops the run. There is no order submission or cancellation request.
 
 Allow 90 seconds per connection including callbacks, up to 30 seconds per

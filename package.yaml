@@ -57,6 +57,7 @@ library:
     exposed-modules: [Alpaca.Trading.Paper.Stream]
     dependencies:
     - aeson >= 2.2 && < 2.3
+    - containers >= 0.7 && < 0.8
     - websockets == 0.13.0.0
   - condition: flag(offline-replay)
     source-dirs: offline

@@ -93,6 +93,7 @@ library
         stream
     build-depends:
         aeson ==2.2.*
+      , containers ==0.7.*
       , websockets ==0.13.0.0
   if flag(offline-replay)
     exposed-modules:

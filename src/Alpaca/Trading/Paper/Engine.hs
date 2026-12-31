@@ -1,5 +1,5 @@
 module Alpaca.Trading.Paper.Engine
-  (PaperCredentials(..), withPaperTLS, CredentialError(..), paperCredentials, execute, deadline, deadlineWithStatus) where
+  (PaperCredentials(..), withPaperTLS, CredentialError(..), paperCredentials, execute, executeChecked, deadline, deadlineWithStatus) where
 
 import Alpaca.Trading.Paper.Dispatch (approved, host)
 import Alpaca.Trading.Paper.Response
@@ -53,7 +53,11 @@ deadlineWithStatus lim final action = do
   maybe (Left . TimedOut <$> readIORef final) pure result
 
 execute :: Limits -> PaperCredentials -> TradingRead a -> IO (Either PaperError (Outcome a))
-execute lim credentials r = deadline lim $ \final -> do
+execute = executeChecked (const True)
+
+executeChecked :: (ByteString -> Bool) -> Limits -> PaperCredentials
+               -> TradingRead a -> IO (Either PaperError (Outcome a))
+executeChecked acceptBody lim credentials r = deadline lim $ \final -> do
   let prefix = encodeUtf8 (method r <> " " <> target r)
             <> " HTTP/1.1\r\nHost: " <> host
             <> "\r\nConnection: close\r\nAccept-Encoding: identity\r\n"
@@ -72,7 +76,7 @@ execute lim credentials r = deadline lim $ \final -> do
         -- an idle record boundary. The original deadline remains in force.
         queued = either (const False) (not . B.null) <$> TLS.recvDataWith ctx (pure ())
     TLS.sendData ctx (L.fromStrict request)
-    response lim final r pull queued
+    checkedResponse acceptBody lim final r pull queued
 
 -- Share the fixed origin, CA store, hostname verification and socket lifetime.
 -- The caller owns the deadline, including resolution and handshake.

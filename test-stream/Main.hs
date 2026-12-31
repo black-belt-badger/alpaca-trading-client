@@ -146,7 +146,10 @@ run = do
     putStrLn "PASS missing upgrade fields stop before authorization"
     let (prefix,suffix) = B.breakSubstring "000000000001" filled
         other = prefix <> "000000000002" <> B.drop 12 suffix
-    forM_ [("200",filled),("503","{}"),("200",stale),("200",other),("200","{}")] $ \(code,payload) -> do
+        conflict = B.dropEnd 1 filled <> ",\"filled_qty\":\"0\"}"
+        escaped = B.dropEnd 1 filled <> ",\"filled_\\u0071ty\":\"0\"}"
+    forM_ [("200",filled),("503","{}"),("200",stale),("200",other),("200","{}"),
+           ("200",conflict),("200",escaped)] $ \(code,payload) -> do
       observed <- newIORef []
       let notify x = modifyIORef' observed (decimalText (snapshotQuantity x) :) >> pure Continue
       (result,()) <- concurrently (watch notify) $ do
@@ -158,7 +161,7 @@ run = do
         _ -> fail "expected REST recovery"
       else check "uncertain after failed or stale GET" (result == UncertainOrder RecoveryFailed)
       quiet
-    putStrLn "PASS fixed paper TLS, binary duplicate and late updates, one reconnect, one GET, failed and stale recovery"
+    putStrLn "PASS fixed paper TLS, binary duplicate and late updates, one reconnect, one GET, failed, stale and duplicate-key recovery"
     forM_ ["{", B.replicate 65537 'x'] $ \bad -> do
       (result,()) <- concurrently (watch unexpected) (subscribe peer ack (\ws -> WS.sendBinaryData ws bad))
       check "invalid frame must not reconnect" (result == UncertainOrder InvalidUpdate)
