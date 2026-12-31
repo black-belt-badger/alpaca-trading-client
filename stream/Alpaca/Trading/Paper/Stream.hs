@@ -7,13 +7,14 @@ import Alpaca.Trading.Orders (order)
 import Alpaca.Trading.Paper (readPaper)
 import Alpaca.Trading.Paper.Dispatch (host)
 import Alpaca.Trading.Paper.Engine (PaperCredentials(..), deadline, withPaperTLS)
-import Alpaca.Trading.Paper.Response (Limits(..), production)
+import Alpaca.Trading.Paper.Response (Limits(..), PaperError(TimedOut), production)
 import Alpaca.Trading.Read (Outcome(..), Token(..))
 import Alpaca.Trading.TradeUpdates
 import Control.Concurrent (threadDelay)
 import Data.Aeson (encode, object, (.=))
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as L
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text (Text, toLower)
 import Data.Text.Encoding (decodeUtf8)
 import qualified Network.TLS as TLS
@@ -41,40 +42,44 @@ watchPaperOrder :: PaperCredentials -> Text -> (Snapshot -> IO Decision) -> IO R
 watchPaperOrder credentials uid notify = case order uid Nothing of
   Left _ -> pure (UncertainOrder InvalidOrder)
   Right req -> do
-    first <- connectPaper credentials (observe Nothing)
+    first <- connectPaper credentials (\pending -> observe pending Nothing)
     case first of
       Finished result -> pure result
       Lost tracked -> do
         threadDelay 250000
-        again <- connectPaper credentials (const (recover req tracked))
+        again <- connectPaper credentials (\_ _ -> recover req tracked)
         case again of
           Finished result -> pure result
           Lost _ -> pure (UncertainOrder RecoveryFailed)
   where
-    observe tracked ws = do
+    observe pending tracked ws = do
+      -- The absolute deadline may interrupt a receive before its own idle
+      -- timer fires. Preserve its last observation for that race only.
+      writeIORef pending (Lost tracked)
       incoming <- deadline production (const (receive ws))
+      writeIORef pending connectionFailure
       case incoming of
         Left _ -> pure (Lost tracked)
         Right (Right (TradeUpdate (Just ident) event))
-          | ident /= toLower uid -> observe tracked ws
-          | otherwise -> advance tracked ws event
-        Right (Right OtherStream) -> observe tracked ws
-        Right (Right (ListeningReply (Just ["trade_updates"]))) -> observe tracked ws
+          | ident /= toLower uid -> observe pending tracked ws
+          | otherwise -> advance pending tracked ws event
+        Right (Right OtherStream) -> observe pending tracked ws
+        Right (Right (ListeningReply (Just ["trade_updates"]))) -> observe pending tracked ws
         _ -> pure (Finished (UncertainOrder InvalidUpdate))
     -- Execution metadata may be absent even when the cumulative order
     -- projection is complete. Compare snapshots independently of fill IDs.
-    advance tracked ws (Just (Update (Known _) value _))
+    advance pending tracked ws (Just (Update (Known _) value _))
       | Just current <- snapshot uid value = case tracked of
-          Just old | snapshotTime current < snapshotTime old -> observe tracked ws
+          Just old | snapshotTime current < snapshotTime old -> observe pending tracked ws
                    | snapshotTime current == snapshotTime old && equivalentSnapshot current old ->
-                       observe tracked ws
+                       observe pending tracked ws
           _ | Just _ <- consistent tracked current -> do
                 decision <- notify current
                 case decision of
                   Stop -> pure (Finished Stopped)
-                  Continue -> observe (Just current) ws
+                  Continue -> observe pending (Just current) ws
             | otherwise -> invalid
-    advance _ _ _ = invalid
+    advance _ _ _ _ = invalid
     invalid = pure (Finished (UncertainOrder InvalidUpdate))
     recover req tracked = do
       response <- readPaper credentials req
@@ -95,8 +100,12 @@ data Attempt = Lost (Maybe Snapshot) | Finished Result
 receive :: WS.Connection -> IO (Either MessageError Message)
 receive ws = decodeMessage <$> WS.receiveData ws
 
-connectPaper :: PaperCredentials -> (WS.Connection -> IO Attempt) -> IO Attempt
+connectionFailure :: Attempt
+connectionFailure = Finished (UncertainOrder ConnectionFailed)
+
+connectPaper :: PaperCredentials -> (IORef Attempt -> WS.Connection -> IO Attempt) -> IO Attempt
 connectPaper (Credentials keyId secret) action = do
+  pending <- newIORef connectionFailure
   result <- deadline production{micros = 90000000} $ \_ -> withPaperTLS $ \ctx -> do
     let readBlock = do
           chunk <- TLS.recvData ctx
@@ -113,6 +122,9 @@ connectPaper (Credentials keyId secret) action = do
       else do
         WS.sendTextData ws ("{\"action\":\"listen\",\"data\":{\"streams\":[\"trade_updates\"]}}" :: L.ByteString)
         ack <- deadline production (const (receive ws))
-        if ack == Right (Right (ListeningReply (Just ["trade_updates"]))) then action ws else refused
-  pure (either (const (Finished (UncertainOrder ConnectionFailed))) id result)
+        if ack == Right (Right (ListeningReply (Just ["trade_updates"]))) then action pending ws else refused
+  case result of
+    Left (TimedOut _) -> readIORef pending
+    Left _ -> pure connectionFailure
+    Right attempt -> pure attempt
   where refused = pure (Finished (UncertainOrder SubscriptionFailed))

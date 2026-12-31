@@ -171,7 +171,10 @@ mismatched read leaves the order uncertain. An unconfirmed subscription
 also stops the run. There is no order submission or cancellation request.
 
 Allow 90 seconds per connection including callbacks, up to 30 seconds per
-receive and one 30-second recovery read within that budget. Caller thread
+receive and one 30-second recovery read within that budget. If the first
+connection deadline interrupts a subscribed receive, the same single
+recovery attempt applies. A deadline during a callback or handshake
+ends the run without reconnecting. Caller thread
 cancellation propagates. Synchronous callback exceptions terminate the
 observer as a connection failure. Keep callbacks short. This is a bounded
 observation, with no historical backfill or continuous service guarantee.

@@ -4,7 +4,7 @@ import Alpaca.Trading.Decimal (decimalText)
 import Alpaca.Trading.Paper
 import Alpaca.Trading.Paper.Stream
 import Alpaca.Trading.TradeUpdates (Snapshot(..))
-import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
+import Control.Concurrent (threadDelay, newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.Async
 import Control.Exception (bracket)
 import Control.Monad (unless, forM_)
@@ -32,7 +32,7 @@ main = do
         "sh","test/namespace.sh",binary,"unused",net,mnt,"ordinary"]
     ["ordinary-peer"] -> do
       checkIsolation
-      timeout 30000000 run >>= check "stream suite deadline" . (== Just ())
+      timeout 125000000 run >>= check "stream suite deadline" . (== Just ())
     _ -> fail "unexpected arguments"
 
 checkIsolation :: IO ()
@@ -173,3 +173,15 @@ run = do
         waitCatch worker >>= check "cancel recovery" . either (const True) (const False)
     quiet
     putStrLn "PASS subscription refusal, second loss, callback stop and cancellation during stream and recovery"
+
+    -- Keep the first socket open. Its last receive starts at about 75 s,
+    -- so the 90 s connection deadline wins over the 30 s idle timeout.
+    (timed,()) <- concurrently (watch (const (pure Continue))) $
+      subscribe peer ack $ \ws -> do
+        forM_ [1..5 :: Int] $ \_ -> threadDelay 15000000 >> WS.sendBinaryData ws event
+        subscribe peer ack (const (rest peer "200" filled))
+    case timed of
+      RecoveredSnapshotOnly x -> check "deadline recovery" (snapshotStatus x == "filled")
+      _ -> fail "connection deadline interrupted a pending receive without reconciliation"
+    quiet
+    putStrLn "PASS connection deadline during pending receive triggers bounded recovery"
