@@ -144,6 +144,56 @@ Raw Haddock builds are local inspection output. They can include build
 paths, third-party scripts, styles and remote resource references. Review
 and stage documentation separately before sharing.
 
+## Observe one paper order
+
+The manual `paper-stream` flag exposes `Alpaca.Trading.Paper.Stream`.
+Use the sibling Trading API at commit
+`edd6887a5afb33016678713372e2be4d5bf21612` or compatible source.
+The Hackage 0.1.0.0 API lacks the stream decoder. The default build
+and the nine one-shot reads are unchanged.
+
+`watchPaperOrder credentials orderUUID callback` is network-capable.
+It connects only to `wss://paper-api.alpaca.markets/stream` using the
+same CA bundle and paper credentials as HTTPS. It requires authorization,
+an upgrade response header of at most 16 KiB and an acknowledgement for exactly `trade_updates`. The callback receives
+advancing cumulative snapshots of that order from binary or text JSON.
+A complete snapshot is usable even when the execution ID is absent.
+Return `Continue` to wait or `Stop` to finish with `Stopped`. Equal
+duplicates and older snapshots are ignored. Invalid JSON, reserved opcodes
+or bits, server masking, invalid continuation sequences, malformed close
+text and frames or messages above 64 KiB stop the observation without a
+recovery request. Conflicting snapshots can also leave the order uncertain.
+This bounded observer relies on the WebSocket library for protocol handling.
+It does not claim exhaustive validation of every wire encoding.
+
+On a lost connection, idle timeout or close code 1000, 1001, 1011,
+1012, 1013 or 1014 the observer closes the socket,
+waits 250 ms and attempts one new subscription. Only after acknowledgement
+does it request one fresh order by ID. The observation then ends.
+`RecoveredSnapshotOnly` reports a matching, non-regressing REST snapshot.
+It cannot reconstruct missing fills. A failed, stale, malformed or
+mismatched read leaves the order uncertain. Recovery also rejects duplicate
+JSON fields, nesting beyond 16 levels and bodies over 64 KiB before the
+usual projection. These extra limits apply only to recovery. An unconfirmed subscription
+also stops the run. There is no order submission or cancellation request.
+
+Allow 90 seconds per connection including callbacks, up to 30 seconds per
+receive and one 30-second recovery read within that budget. If the first
+connection deadline interrupts a subscribed receive, the same single
+recovery attempt applies. A deadline during a callback or handshake
+ends the run without reconnecting. Caller thread
+cancellation propagates. Synchronous callback exceptions terminate the
+observer as a connection failure. Keep callbacks short. This is a bounded
+observation, with no historical backfill or continuous service guarantee.
+
+Only isolated synthetic TLS tests have exercised this path. With cached
+dependencies and the matching sibling, run the following from the Client.
+The test creates a private Linux namespace and a disposable trust store.
+
+```sh
+unshare -Urn cabal test --offline -fpaper-stream test:paper-stream-tls
+```
+
 ## Reproduce offline
 
 Use alpaca-trading-api 0.1.0.0. Its Cabal source archive SHA-256

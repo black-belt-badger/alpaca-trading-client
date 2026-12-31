@@ -1,5 +1,5 @@
 {-# LANGUAGE BangPatterns #-}
-module Alpaca.Trading.Paper.Response (PaperError(..), Limits(..), production, response) where
+module Alpaca.Trading.Paper.Response (PaperError(..), Limits(..), production, response, checkedResponse) where
 
 import Alpaca.Trading.Read (TradingRead, Outcome, decodeResponse)
 import Control.Exception (Exception, evaluate, throwIO)
@@ -33,7 +33,11 @@ type Headers = [(ByteString, ByteString)]
 -- A pull returns at most one TLS record. Empty means authenticated TLS EOF.
 -- Keep unconsumed bytes once, including across informational responses.
 response :: Limits -> IORef (Maybe Int) -> TradingRead a -> IO ByteString -> IO Bool -> IO (Outcome a)
-response lim final r pull queued = do
+response = checkedResponse (const True)
+
+checkedResponse :: (ByteString -> Bool) -> Limits -> IORef (Maybe Int) -> TradingRead a
+                -> IO ByteString -> IO Bool -> IO (Outcome a)
+checkedResponse acceptBody lim final r pull queued = do
   buffer <- newIORef B.empty
   budget <- newIORef (maxHeaders lim, maxFields lim)
   let invalid :: IO b
@@ -95,6 +99,7 @@ response lim final r pull queued = do
               exact count emptyBody >>= endFrame
             (["chunked"],[]) | version == "HTTP/1.1 " -> chunks emptyBody >>= endFrame
             _ -> invalid
+          unless (acceptBody body) invalid
           evaluate (decodeResponse r code hs body)
       -- No pipelining. Check both the current record and queued application
       -- data. The close-delimited path has already consumed authenticated EOF.

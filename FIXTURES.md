@@ -17,6 +17,9 @@ tools retain their own terms.
   independent final order tuples. `test-offline` supplies the synthetic
   acceptance matrix and assertion perturbations. The shared offline Loopback
   module supplies the scripted WebSocket and REST peers.
+* The stream observer and Haskell TLS peer in `test-stream/Main.hs`
+  use the shared socket policy and newly invented order events respectively.
+  The peer uses an isolated hostname, temporary CA and synthetic key pair.
 * examples/offline-consumer/app/Main.hs constructs synthetic projections
   and includes the guide's typed example. scripts/installed.sh generates
   compile probes. Hpack generates both Cabal files. Stack and Cabal
@@ -24,16 +27,16 @@ tools retain their own terms.
 
 Regenerate the test, example and script hashes plus the linked guides and notice
 from a clean source with
-`(find offline test test-offline examples scripts -type f; printf '%s\n' CHANGELOG.md GUIDE.md LICENSE README.md) | LC_ALL=C sort | xargs sha256sum`.
+`(find offline stream test test-offline test-stream examples scripts -type f; printf '%s\n' CHANGELOG.md GUIDE.md LICENSE README.md) | LC_ALL=C sort | xargs sha256sum`.
 Verify with `bash scripts/check-source.sh`.
 
 The post-release check pins the public paper hostname in the local assertions.
 
 ```
 1aad3839bbf564b5ad58d5e4d2f374765198d401d913f8002aab11ded9490644  CHANGELOG.md
-d473407c462d655fb88e279065d7e7dd31042c84e4e3074ac9bb560d2968fdb2  GUIDE.md
+581c85cc884b9a55e933614c3b0e1ae037e1c459781bb8b3e8dc56c32b79c9b3  GUIDE.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  LICENSE
-e87768bb7f37f8b4d4c38ed3712855a39838ec5a2999d4a571ec9206f235477a  README.md
+b575835ad291e90e5051297ec8ae81580518a001f7b9386b413cf5e383bb74f1  README.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  examples/offline-consumer/LICENSE
 a2d79f484d3349308832887a0d96b1ef940287c4c67f108130fafa8a1b7ecfa6  examples/offline-consumer/app/Main.hs
 0fd212ba3277e088ef02e1196d65e6e12ead0fdf7cbf4b97b29221d32b9947ee  examples/offline-consumer/offline-consumer.cabal
@@ -47,15 +50,17 @@ ca103c8779b8d512e66b4a40a3d42154356dd448be078d19ab7ed56b9357bd90  offline/Alpaca
 5d96a65696b2fea9460f2c32b76eab3c51c1baafdf2488e74ef50e0b60cd2421  offline/Alpaca/Trading/Paper/Offline/Session.hs
 2b1bc1d361e96f4d8de85806adcc62b9f3ff081421aad9af6f933dbc1fd6b3e4  scripts/Documentation.hs
 f6f0d2f855b3ef4fcc50cb78127d3d3159330a454cffbc8fecd0ee5bfb2390b9  scripts/InstallPlan.hs
-98136fb104aac3c67ad88e38bb3f018e5cfe22af918a4e41c601e6f531872c77  scripts/Inventory.hs
+15056bd2606b0accd2ab13dd76803451fed329f3a010b523aaac1f2805c7f26e  scripts/Inventory.hs
 231882f4fe6b6637a164b42122cc65eb40c6834314b1449e316ccc94ab8cd2d5  scripts/check-python.sh
 739ced1014290f7bd570207a0f471d07440783ddc0feced20359e491a3c2f976  scripts/check-source.sh
 e3e31cfa454d25d9e01c6358a68bc2f1c0c2b3ed1e1d0d08180e3567203b0df0  scripts/guest.sh
 b9751862833a9ebb8b6561aae89410dbf8e3394a9e973e7cb28e09791d11e354  scripts/installed.sh
 990a5a8da397ce4e4b12633ffd67831763a488571c6c9a7025165f3db4c23b17  scripts/isolated.sh
-3ccc6b21316361fa6aea46a05cd6234fba6af36b98aefc988631a9cd8eaa23c9  scripts/replay.sh
+0730b7b12aff36730ffb65c687d431e0db1700c715933aebb4d5d116ef31baa6  scripts/replay.sh
+643897c9fb1a44c8b48c3c8470bb4c9b3633eec57ae159b19a0f88f061b153ee  stream/Alpaca/Trading/Paper/Stream.hs
 d2355c5deb3b874685eda5774bb673799277aa90a34e23c8b80dd08a65470424  test-offline/Main.hs
 110b92d0719e4ab92a3461e0ebd87533510b5ce0467bb8975a799270d1933428  test-offline/WireTest.hs
+d28394274afadc27603102160d3975dc7967a2bdbae04be76e744d977d84fe78  test-stream/Main.hs
 b3ad6831ca336dd79cd927e39a07d18356243045b6d4387e5edf6c5ad17cc6f1  test/Main.hs
 7036bb0eb94391a57db82146c9e338f926f2b40bd03fa5066354c3870a3593b6  test/OrdinaryPeer.hs
 0c7cf5a26192093c9c4982034adcacac86e5ea40cf9ce12f88119b8896a4377b  test/PEER-AUDIT.md

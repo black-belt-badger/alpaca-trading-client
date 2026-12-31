@@ -59,6 +59,11 @@ flag offline-replay
   manual: True
   default: False
 
+flag paper-stream
+  description: Enable bounded paper trade updates with the matching API
+  manual: True
+  default: False
+
 library
   exposed-modules:
       Alpaca.Trading.Paper
@@ -81,6 +86,15 @@ library
     , text ==2.1.*
     , tls ==2.6.5
   default-language: Haskell2010
+  if flag(paper-stream)
+    exposed-modules:
+        Alpaca.Trading.Paper.Stream
+    hs-source-dirs:
+        stream
+    build-depends:
+        aeson ==2.2.*
+      , containers ==0.7.*
+      , websockets ==0.13.0.0
   if flag(offline-replay)
     exposed-modules:
         Alpaca.Trading.Paper.Offline
@@ -169,5 +183,35 @@ test-suite offline-order-updates
         containers ==0.7.*
       , stm ==2.5.*
       , time ==1.12.*
+  else
+    buildable: False
+
+test-suite paper-stream-tls
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  other-modules:
+      Paths_alpaca_trading_client
+  autogen-modules:
+      Paths_alpaca_trading_client
+  hs-source-dirs:
+      test-stream
+  default-extensions:
+      OverloadedStrings
+  ghc-options: -Wall -threaded
+  build-depends:
+      alpaca-trading-api >=0.1.0.0 && <0.2
+    , async >=2.2.5 && <2.3
+    , base ==4.20.*
+    , bytestring ==0.12.*
+    , crypton-x509-store ==1.10.2
+    , network >=3.2.14 && <3.3
+    , text ==2.1.*
+    , tls ==2.6.5
+  default-language: Haskell2010
+  if flag(paper-stream)
+    build-depends:
+        alpaca-trading-client
+      , process ==1.6.*
+      , websockets ==0.13.0.0
   else
     buildable: False

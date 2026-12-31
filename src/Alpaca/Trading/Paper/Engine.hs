@@ -1,5 +1,5 @@
 module Alpaca.Trading.Paper.Engine
-  (PaperCredentials, CredentialError(..), paperCredentials, execute, deadline, deadlineWithStatus) where
+  (PaperCredentials(..), withPaperTLS, CredentialError(..), paperCredentials, execute, executeChecked, deadline, deadlineWithStatus) where
 
 import Alpaca.Trading.Paper.Dispatch (approved, host)
 import Alpaca.Trading.Paper.Response
@@ -53,11 +53,35 @@ deadlineWithStatus lim final action = do
   maybe (Left . TimedOut <$> readIORef final) pure result
 
 execute :: Limits -> PaperCredentials -> TradingRead a -> IO (Either PaperError (Outcome a))
-execute lim credentials r = deadline lim $ \final -> do
+execute = executeChecked (const True)
+
+executeChecked :: (ByteString -> Bool) -> Limits -> PaperCredentials
+               -> TradingRead a -> IO (Either PaperError (Outcome a))
+executeChecked acceptBody lim credentials r = deadline lim $ \final -> do
   let prefix = encodeUtf8 (method r <> " " <> target r)
             <> " HTTP/1.1\r\nHost: " <> host
             <> "\r\nConnection: close\r\nAccept-Encoding: identity\r\n"
   unless (approved r prefix) (throwIO RejectedRequest)
+  withPaperTLS $ \ctx -> do
+    let Credentials key secret = credentials
+        request = prefix <> "APCA-API-KEY-ID: " <> key
+               <> "\r\nAPCA-API-SECRET-KEY: " <> secret <> "\r\n\r\n"
+        pull = do
+          bs <- TLS.recvData ctx
+          when (B.null bs) $ do
+            clean <- TLS.closeNotifyReceived ctx
+            unless clean (readIORef final >>= throwIO . InvalidResponse)
+          pure bs
+        -- Process queued alerts and tickets until application data, EOF or
+        -- an idle record boundary. The original deadline remains in force.
+        queued = either (const False) (not . B.null) <$> TLS.recvDataWith ctx (pure ())
+    TLS.sendData ctx (L.fromStrict request)
+    checkedResponse acceptBody lim final r pull queued
+
+-- Share the fixed origin, CA store, hostname verification and socket lifetime.
+-- The caller owns the deadline, including resolution and handshake.
+withPaperTLS :: (TLS.Context -> IO a) -> IO a
+withPaperTLS use = do
   -- Read the distribution bundle explicitly. System store discovery can
   -- honor ambient path overrides. The TLS default logger reads SSLKEYLOGFILE.
   store <- setup (readCertificateStore "/etc/ssl/certs/ca-certificates.crt")
@@ -73,20 +97,7 @@ execute lim credentials r = deadline lim $ \final -> do
     phase <- newIORef RecordHeader
     ctx <- setup (TLS.contextNew (PaperSocket socket phase) config)
     TLS.handshake ctx
-    let Credentials key secret = credentials
-        request = prefix <> "APCA-API-KEY-ID: " <> key
-               <> "\r\nAPCA-API-SECRET-KEY: " <> secret <> "\r\n\r\n"
-        pull = do
-          bs <- TLS.recvData ctx
-          when (B.null bs) $ do
-            clean <- TLS.closeNotifyReceived ctx
-            unless clean (readIORef final >>= throwIO . InvalidResponse)
-          pure bs
-        -- Process queued alerts and tickets until application data, EOF or
-        -- an idle record boundary. The original deadline remains in force.
-        queued = either (const False) (not . B.null) <$> TLS.recvDataWith ctx (pure ())
-    TLS.sendData ctx (L.fromStrict request)
-    response lim final r pull queued
+    use ctx
   where
     hostname = B.unpack host
     -- getaddrinfo may block in libc. Only the lookup can outlive cancellation.
