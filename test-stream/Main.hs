@@ -77,7 +77,10 @@ serve listener params action = bracket (fst <$> S.accept listener) S.close $ \so
   action ctx
 
 subscribe :: Peer -> B.ByteString -> (WS.Connection -> IO ()) -> IO ()
-subscribe peer reply action = peer $ \ctx -> do
+subscribe peer reply action = subscribeWithTLS peer reply (const action)
+
+subscribeWithTLS :: Peer -> B.ByteString -> (TLS.Context -> WS.Connection -> IO ()) -> IO ()
+subscribeWithTLS peer reply action = peer $ \ctx -> do
   let readBlock = do
         chunk <- TLS.recvData ctx
         pure (if B.null chunk then Nothing else Just chunk)
@@ -91,7 +94,7 @@ subscribe peer reply action = peer $ \ctx -> do
   WS.sendBinaryData ws auth
   WS.receiveData ws >>= check "listen" . (== ("{\"action\":\"listen\",\"data\":{\"streams\":[\"trade_updates\"]}}" :: B.ByteString))
   WS.sendBinaryData ws reply
-  action ws
+  action ctx ws
 
 rest :: Peer -> B.ByteString -> B.ByteString -> IO ()
 rest peer code payload = peer $ \ctx -> do
@@ -145,7 +148,12 @@ run = do
       (result,()) <- concurrently (watch unexpected) (subscribe peer ack (\ws -> WS.sendBinaryData ws bad))
       check "invalid frame must not reconnect" (result == UncertainOrder InvalidUpdate)
       quiet
-    putStrLn "PASS malformed JSON and oversized frame stop without recovery"
+    -- A final continuation with no preceding data frame raises code 1002.
+    (protocol,()) <- concurrently (watch unexpected) $
+      subscribeWithTLS peer ack (\ctx _ -> TLS.sendData ctx (L.pack [0x80, 0x00]))
+    check "unexpected continuation must not reconnect" (protocol == UncertainOrder InvalidUpdate)
+    quiet
+    putStrLn "PASS malformed JSON, invalid continuation and oversized frame stop without recovery"
     let denied = subscribe peer "{\"stream\":\"listening\",\"data\":{\"streams\":[]}}" (const (pure ()))
     forM_ [denied, dropped >> denied] $ \scenario -> do
       (result,()) <- concurrently (watch (const (pure Continue))) scenario

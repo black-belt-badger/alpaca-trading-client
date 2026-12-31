@@ -161,10 +161,11 @@ A complete snapshot is usable even when the execution ID is absent.
 Return `Continue` to wait or `Stop` to finish with `Stopped`. Equal
 duplicates and older snapshots are ignored. Invalid JSON and framing
 errors, including a frame or message above 64 KiB, stop observation
-without a recovery request. Conflicting updates can
+without a recovery request. Protocol close 1002 also stops the run. Conflicting updates can
 end the observation with `UncertainOrder`.
 
-After a receive failure or idle timeout the observer closes the socket,
+On a lost connection, idle timeout or close code 1000, 1001, 1011,
+1012 or 1013 the observer closes the socket,
 waits 250 ms and attempts one new subscription. Only after acknowledgement
 does it request one fresh order by ID. The observation then ends.
 `RecoveredSnapshotOnly` reports a matching, non-regressing REST snapshot.

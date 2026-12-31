@@ -104,7 +104,13 @@ receive ws = (decodeMessage <$> WS.receiveData ws) `catch` protocolError
     -- Framing/size errors are invalid input, not a dropped connection.
     protocolError (WS.ParseException _) = pure (Left MalformedEnvelope)
     protocolError (WS.UnicodeException _) = pure (Left InvalidUtf8)
-    protocolError err = throwIO err
+    -- The frame demultiplexer reports invalid continuation sequences as
+    -- CloseRequest 1002, not ParseException. Retry only ordinary closure
+    -- and explicit transient server closures.
+    protocolError err@(WS.CloseRequest code _)
+      | code `elem` [1000, 1001, 1011, 1012, 1013] = throwIO err
+      | otherwise = pure (Left MalformedEnvelope)
+    protocolError WS.ConnectionClosed = throwIO WS.ConnectionClosed
 
 connectionFailure :: Attempt
 connectionFailure = Finished (UncertainOrder ConnectionFailed)
