@@ -51,4 +51,16 @@ jobs:
           cabal build all --only-dependencies --enable-tests
       - name: Replay both archives in an isolated network namespace
         run: |
-          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             bf0f32fc4906caa4cb1f4ae2d6775c2325432b95daeb1db85dc03f902041650b
+          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             08856cba7de81ff24fd5c32ef3dba46670a9b06fec709182959e6543fd5df46e
+      - name: Verify the opt-in loopback Client with the matching API
+        run: |
+          root="$RUNNER_TEMP/stream"
+          mkdir -p "$root"/alpaca-trading-{api,client}
+          api=edd6887a5afb33016678713372e2be4d5bf21612
+          curl -fsSL --retry 3 "https://codeload.github.com/black-belt-badger/alpaca-trading-api/tar.gz/$api" |
+            tar xz --strip-components=1 -C "$root/alpaca-trading-api"
+          tar xzf "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz" --strip-components=1 -C "$root/alpaca-trading-client"
+          cd "$root/alpaca-trading-client"
+          cabal build --offline=False --only-dependencies -foffline-replay test:offline-order-updates
+          unshare -Urn bash -ec 'ip link set lo up
+            cabal test --offline -foffline-replay test:offline-order-updates --ghc-options=-Werror --test-show-details=direct'

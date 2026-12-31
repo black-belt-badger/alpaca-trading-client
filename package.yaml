@@ -57,6 +57,7 @@ library:
     exposed-modules: [Alpaca.Trading.Paper.Offline]
     other-modules:
     - Alpaca.Trading.Paper.Offline.Driver
+    - Alpaca.Trading.Paper.Offline.Loopback
     - Alpaca.Trading.Paper.Offline.Orders
     - Alpaca.Trading.Paper.Offline.PeerWire
     - Alpaca.Trading.Paper.Offline.Replay
