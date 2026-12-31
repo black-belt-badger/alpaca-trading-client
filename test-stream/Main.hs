@@ -175,6 +175,14 @@ run = do
         subscribeWithTLS peer ack (\ctx _ -> TLS.sendData ctx bad)
       check "invalid frame must stop" (protocol == UncertainOrder InvalidUpdate)
       quiet
+    forM_ [999,1004,1005,1006,1015,2001,5000,5001,65535 :: Int] $ \code -> do
+      (result,()) <- concurrently (watch unexpected) $
+        subscribeWithTLS peer ack $ \ctx _ -> do
+          TLS.sendData ctx (L.pack [0x88,2,fromIntegral (code `div` 256),fromIntegral code])
+          TLS.recvData ctx >>= check "no invalid close reply" . B.null
+      check "invalid close status" (result == UncertainOrder InvalidUpdate)
+      quiet
+    putStrLn "PASS invalid close statuses stop without an echo"
     (valid,()) <- concurrently (watch (const (pure Stop))) $
       subscribeWithTLS peer ack $ \ctx _ -> do
         let (first,restBytes) = L.splitAt 1 (packet 0x82 126 [])

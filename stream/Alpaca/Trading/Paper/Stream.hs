@@ -208,8 +208,14 @@ serverReader ctx = do
           when (total > fromIntegral messageBytes) invalid
           writeIORef fragmentBytes (if final then Nothing else Just total)
         payload <- takeBytes (fromInteger size)
-        -- Reject an invalid close reason before the library echoes it.
-        when (flags .&. 0x0f == 8 && (size == 1 || isLeft (decodeUtf8' (B.drop 2 payload)))) invalid
+        -- Check both fields before the library can echo a close control.
+        when (opcode == 8 && size >= 2) $ do
+          let code = fromIntegral (Bytes.index payload 0) * 256 +
+                     fromIntegral (Bytes.index payload 1) :: Int
+              standard = code >= 1000 && code <= 1014 && code `notElem` [1004,1005,1006]
+              application = code >= 3000 && code < 5000
+          unless (standard || application) invalid
+          when (isLeft (decodeUtf8' (B.drop 2 payload))) invalid
         pure (prefix <> extra <> payload)
   pure $ do
     ready <- readIORef upgraded
