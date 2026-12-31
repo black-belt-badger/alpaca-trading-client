@@ -61,6 +61,7 @@ jobs:
             tar xz --strip-components=1 -C "$root/alpaca-trading-api"
           tar xzf "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz" --strip-components=1 -C "$root/alpaca-trading-client"
           cd "$root/alpaca-trading-client"
-          cabal build --offline=False --only-dependencies -foffline-replay test:offline-order-updates
+          echo "offline: False" > cabal.project.local
+          cabal build --only-dependencies -foffline-replay test:offline-order-updates
           unshare -Urn bash -ec 'ip link set lo up
             cabal test --offline -foffline-replay test:offline-order-updates --ghc-options=-Werror --test-show-details=direct'
