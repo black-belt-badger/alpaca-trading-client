@@ -48,6 +48,7 @@ extra-doc-files:
     GUIDE.md
     CHANGELOG.md
     FIXTURES.md
+    test/PEER-AUDIT.md
 
 source-repository head
   type: git

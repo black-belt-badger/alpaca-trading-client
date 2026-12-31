@@ -14,7 +14,7 @@ copyright: "2026 Marek Dudek"
 license: MIT
 license-file: LICENSE
 tested-with: GHC == 9.10.3
-extra-doc-files: [README.md, GUIDE.md, CHANGELOG.md, FIXTURES.md]
+extra-doc-files: [README.md, GUIDE.md, CHANGELOG.md, FIXTURES.md, test/PEER-AUDIT.md]
 extra-source-files:
 - package.yaml
 - stack.yaml
