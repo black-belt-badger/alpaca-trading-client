@@ -1,13 +1,15 @@
 -- | Opt-in paper writes. A call may place a paper order. Reserve a
 -- unique client ID first and never resubmit on ambiguity or cancellation.
 module Alpaca.Trading.Paper.Submit
-  ( Submission(..), Source(..), submitPaper, replacePaper ) where
+  ( Submission(..), Source(..), submitPaper, trackPaper, replacePaper, cancelPaper ) where
 
 import Alpaca.Trading.OrderLifecycle
   ( DayLimitBuy, Observation, submissionBody, submissionClientId
   , submissionDenied, submissionEvidence, submissionLookup
-  , TrackedOrder, trackedId, Replacement, replacementBody, replacementOriginal
-  , replacementId, confirmReplacement, WriteReceipt(..), Settlement, validOrderId )
+  , TrackedOrder, trackOrder, trackedId, Replacement, replacementBody, replacementOriginal
+  , replacementId, confirmReplacement, WriteReceipt(..), Settlement(..), validOrderId
+  , cancelEligible, cancellationEvidence, cancellationResult, trackedObservation
+  , observedStatus, Status(PendingCancel) )
 import Alpaca.Trading.Paper.Dispatch (approved, host)
 import Alpaca.Trading.Paper.Engine (PaperCredentials(..), deadlineWithStatus, withPaperTLS)
 import Alpaca.Trading.Paper.Response
@@ -106,7 +108,7 @@ exchange want final mark request = deadlineWithStatus limits final $ withPaperTL
   framedResponse want limits final pull queued
 
 -- Internal constructors restrict the signed request to the fixed order path.
-data Operation = Lookup | Patch B.ByteString
+data Operation = Lookup | Patch B.ByteString | Delete
 
 orderRequest :: PaperCredentials -> Text -> Operation -> IO (Either WriteReceipt Reply)
 orderRequest keys uid op
@@ -121,12 +123,22 @@ orderRequest keys uid op
           attempted <- readIORef sent
           pure (Left (if attempted then OutcomeUnknown else NotDispatched))
   where
-    want code = code == 200 || code == 422
+    want code = code == 200 || code == 204 || code == 422
     request = prefix (verb <> " /v2/orders/" <> encodeUtf8 uid) <> auth keys <> entity
     (verb,entity) = case op of
       Lookup -> ("GET","\r\n")
+      Delete -> ("DELETE","\r\n")
       Patch body -> ("PATCH","Content-Type: application/json\r\nContent-Length: " <>
         B.pack (show (B.length body)) <> "\r\n\r\n" <> body)
+
+-- | Read an original by UUID and bind it to its expected client ID and
+-- immutable terms. Stop if evidence is unusable or the rate budget is spent.
+trackPaper :: PaperCredentials -> DayLimitBuy -> Text -> IO (Maybe TrackedOrder)
+trackPaper keys buy uid = do
+  reply <- orderRequest keys uid Lookup
+  pure $ case reply of
+    Right (200,hs,bytes) | permitsLookup hs -> trackOrder buy uid bytes
+    _ -> Nothing
 
 -- | One PATCH, then at most one GET per order. A successful response names
 -- the candidate but does not establish an effective replacement. Nothing
@@ -152,3 +164,31 @@ replacePaper keys change = do
             Right (200,_,after) -> confirmReplacement change ack before after
             _ -> Nothing
         _ -> pure Nothing
+
+-- | Attempt one DELETE for an eligible tracked order. A 204 is only an
+-- acknowledgement. A 422 refuses the request. In either case, verify state
+-- by GET, allowing a second GET only for pending cancellation. The last
+-- matching snapshot is retained even when the outcome remains unresolved.
+cancelPaper :: PaperCredentials -> TrackedOrder -> IO (WriteReceipt, Settlement, TrackedOrder)
+cancelPaper keys initial
+  | not (cancelEligible initial) = pure (NotDispatched,Unresolved,initial)
+  | otherwise = do
+      answer <- orderRequest keys uid Delete
+      case answer of
+        Left receipt -> pure (receipt,Unresolved,initial)
+        Right (204,hs,_) -> reconcile (CancelAcknowledged uid) hs
+        Right (422,hs,_) -> reconcile (RequestRejected 422) hs
+        _ -> pure (OutcomeUnknown,Unresolved,initial)
+  where
+    uid = trackedId initial
+    reconcile receipt headers
+      | permitsLookup headers = check receipt True initial
+      | otherwise = pure (receipt,Unresolved,initial)
+    check receipt first prior = do
+      answer <- orderRequest keys uid Lookup
+      case answer of
+        Right (200,hs,bytes) | Just current <- cancellationEvidence prior bytes ->
+          if first && permitsLookup hs && observedStatus (trackedObservation current) == PendingCancel
+            then check receipt False current
+            else pure (receipt,cancellationResult current,current)
+        _ -> pure (receipt,Unresolved,prior)

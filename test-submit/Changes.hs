@@ -52,7 +52,11 @@ runChanges keys buy common step respond quiet = do
         check label (matches actual)
         quiet
       require label = maybe (fail label) pure
-  target <- require "target" (trackOrder buy oldId original)
+  verify "invalid UUID" (trackPaper keys buy "invalid") (pure ()) isNothing
+  verify "wrong UUID" (trackPaper keys buy oldId) (step (get oldId) (ok new)) isNothing
+  (tracked,()) <- concurrently (trackPaper keys buy oldId) (step (get oldId) (ok original))
+  quiet
+  target <- require "target" tracked
   change <- either (fail . show) pure (prepareReplacement target "fixture-next" 1125)
   let replace = replacePaper keys change
       receipt = ReplaceAcknowledged oldId newId
@@ -74,3 +78,37 @@ runChanges keys buy common step respond quiet = do
     verify "no usable acknowledgement" replace (step patch bad) $ \(got,p) ->
       got == OutcomeUnknown && isNothing p
   putStrLn "PASS single PATCH, both GETs, lost race, unconfirmed pair and no replay"
+  open <- require "partial" (trackOrder buy oldId (snapshot False "partially_filled" "3" "02"))
+  let delete uid = route "DELETE" uid <> "\r\n"
+      noContent = "HTTP/1.1 204 No Content\r\n\r\n"
+      cancelOrder = cancelPaper keys open
+      sent = step (delete oldId) noContent
+      observed bytes = step (get oldId) (ok bytes)
+      waiting = snapshot False "pending_cancel" "3" "03"
+      final = snapshot False "canceled" "4" "04"
+      complete = snapshot False "filled" "10" "04"
+      acknowledged = CancelAcknowledged oldId
+      outcome expected result qty (got,settlement,order) =
+        got == expected && settlement == result && cumulativeFill (trackedObservation order) == qty
+  verify "pending then canceled" cancelOrder (sent >> observed waiting >> observed final)
+    (outcome acknowledged (CancelObserved 4) 4)
+  verify "fill beats cancel" cancelOrder (sent >> observed waiting >> observed complete)
+    (outcome acknowledged (TargetClosed Filled 10) 10)
+  verify "refused" cancelOrder (step (delete oldId) (respond "422" "{}") >> observed complete)
+    (outcome (RequestRejected 422) (TargetClosed Filled 10) 10)
+  verify "refused and unavailable" cancelOrder
+    (step (delete oldId) (respond "422" "{}") >> step (get oldId) (respond "404" "{}"))
+    (outcome (RequestRejected 422) Unresolved 3)
+  forM_ [observed waiting,observed (snapshot False "canceled" "2" "04"),
+         observed (snapshot True "canceled" "4" "04"), step (get oldId) ""] $ \lastRead ->
+    verify "unresolved cancel" cancelOrder (sent >> observed waiting >> lastRead) $ \out@(_,_,order) ->
+      outcome acknowledged Unresolved 3 out && observedStatus (trackedObservation order) == PendingCancel
+  verify "cancel confirmed successor" (cancelPaper keys child)
+    (step (delete newId) noContent >> step (get newId) (ok (snapshot True "canceled" "2" "05")))
+    (outcome (CancelAcknowledged newId) (CancelObserved 2) 2)
+  verify "already replaced" (cancelPaper keys prior) (pure ()) (outcome NotDispatched Unresolved 0)
+  forM_ ["",respond "204" "x",respond "429" "{}",B.init (respond "422" "{}")] $ \bad ->
+    verify "no DELETE replay" cancelOrder (step (delete oldId) bad) (outcome OutcomeUnknown Unresolved 3)
+  verify "stop at quota" cancelOrder (step (delete oldId) "HTTP/1.1 204 OK\r\nX-RateLimit-Remaining: 0\r\n\r\n")
+    (outcome acknowledged Unresolved 3)
+  putStrLn "PASS single DELETE, 204, pending, canceled, competing fill, 422, unresolved and successor"

@@ -98,6 +98,11 @@ framedResponse wantBody lim final pull queued = do
           unless (null te && null cl) invalid
           start
         else if not (wantBody code) then pure (code,hs,B.empty)
+        else if code == 204 then do
+          -- A 204 ends at the header boundary, even on a persistent socket.
+          unless (null te && null cl) invalid
+          body <- endFrame emptyBody
+          pure (code,hs,body)
         else do
           unless (map lower (values "content-encoding" hs) `elem` [[], ["identity"]])
             (throwIO (UnsupportedEncoding code))

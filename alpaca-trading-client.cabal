@@ -65,7 +65,7 @@ flag paper-stream
   default: False
 
 flag paper-submit
-  description: Enable one fixed-origin paper submission and bounded recovery
+  description: Enable fixed-origin paper submission, replacement and cancellation
   manual: True
   default: False
 
