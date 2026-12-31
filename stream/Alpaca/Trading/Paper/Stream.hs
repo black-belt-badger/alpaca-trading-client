@@ -11,6 +11,7 @@ import Alpaca.Trading.Paper.Response (Limits(..), PaperError(TimedOut), producti
 import Alpaca.Trading.Read (Outcome(..), Token(..))
 import Alpaca.Trading.TradeUpdates
 import Control.Concurrent (threadDelay)
+import Control.Exception (catch, throwIO)
 import Data.Aeson (encode, object, (.=))
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as L
@@ -98,7 +99,12 @@ watchPaperOrder credentials uid notify = case order uid Nothing of
 data Attempt = Lost (Maybe Snapshot) | Finished Result
 
 receive :: WS.Connection -> IO (Either MessageError Message)
-receive ws = decodeMessage <$> WS.receiveData ws
+receive ws = (decodeMessage <$> WS.receiveData ws) `catch` protocolError
+  where
+    -- Framing/size errors are invalid input, not a dropped connection.
+    protocolError (WS.ParseException _) = pure (Left MalformedEnvelope)
+    protocolError (WS.UnicodeException _) = pure (Left InvalidUtf8)
+    protocolError err = throwIO err
 
 connectionFailure :: Attempt
 connectionFailure = Finished (UncertainOrder ConnectionFailed)

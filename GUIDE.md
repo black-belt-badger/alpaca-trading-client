@@ -159,7 +159,9 @@ and an acknowledgement for exactly `trade_updates`. The callback receives
 advancing cumulative snapshots of that order from binary or text JSON.
 A complete snapshot is usable even when the execution ID is absent.
 Return `Continue` to wait or `Stop` to finish with `Stopped`. Equal
-duplicates and older snapshots are ignored. Conflicting updates can
+duplicates and older snapshots are ignored. Invalid JSON and framing
+errors, including a frame or message above 64 KiB, stop observation
+without a recovery request. Conflicting updates can
 end the observation with `UncertainOrder`.
 
 After a receive failure or idle timeout the observer closes the socket,

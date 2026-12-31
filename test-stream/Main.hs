@@ -141,6 +141,11 @@ run = do
       else check "uncertain after failed or stale GET" (result == UncertainOrder RecoveryFailed)
       quiet
     putStrLn "PASS fixed paper TLS, binary duplicate and late updates, one reconnect, one GET, failed and stale recovery"
+    forM_ ["{", B.replicate 65537 'x'] $ \bad -> do
+      (result,()) <- concurrently (watch unexpected) (subscribe peer ack (\ws -> WS.sendBinaryData ws bad))
+      check "invalid frame must not reconnect" (result == UncertainOrder InvalidUpdate)
+      quiet
+    putStrLn "PASS malformed JSON and oversized frame stop without recovery"
     let denied = subscribe peer "{\"stream\":\"listening\",\"data\":{\"streams\":[]}}" (const (pure ()))
     forM_ [denied, dropped >> denied] $ \scenario -> do
       (result,()) <- concurrently (watch (const (pure Continue))) scenario
@@ -179,9 +184,8 @@ run = do
     (timed,()) <- concurrently (watch (const (pure Continue))) $
       subscribe peer ack $ \ws -> do
         forM_ [1..5 :: Int] $ \_ -> threadDelay 15000000 >> WS.sendBinaryData ws event
-        subscribe peer ack (const (rest peer "200" filled))
-    case timed of
-      RecoveredSnapshotOnly x -> check "deadline recovery" (snapshotStatus x == "filled")
-      _ -> fail "connection deadline interrupted a pending receive without reconciliation"
+        subscribe peer ack (const (rest peer "200" stale))
+    check "deadline recovery must retain the newer observed snapshot"
+      (timed == UncertainOrder RecoveryFailed)
     quiet
-    putStrLn "PASS connection deadline during pending receive triggers bounded recovery"
+    putStrLn "PASS connection deadline during pending receive triggers bounded recovery and rejects stale REST"
