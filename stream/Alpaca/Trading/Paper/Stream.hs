@@ -12,6 +12,9 @@ import Alpaca.Trading.Read (Outcome(..), Token(..))
 import Alpaca.Trading.TradeUpdates
 import Control.Concurrent (threadDelay)
 import Control.Exception (catch, throwIO)
+import Control.Monad (unless, when)
+import Data.Bits ((.&.))
+import qualified Data.ByteString as Bytes
 import Data.Aeson (encode, object, (.=))
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as L
@@ -119,10 +122,8 @@ connectPaper :: PaperCredentials -> (IORef Attempt -> WS.Connection -> IO Attemp
 connectPaper (Credentials keyId secret) action = do
   pending <- newIORef connectionFailure
   result <- deadline production{micros = 90000000} $ \_ -> withPaperTLS $ \ctx -> do
-    let readBlock = do
-          chunk <- TLS.recvData ctx
-          pure (if B.null chunk then Nothing else Just chunk)
-        limit = WS.SizeLimit (fromIntegral messageBytes)
+    readBlock <- serverReader ctx
+    let limit = WS.SizeLimit (fromIntegral messageBytes)
         options = WS.defaultConnectionOptions
           { WS.connectionFramePayloadSizeLimit = limit, WS.connectionMessageDataSizeLimit = limit }
     stream <- makeStream readBlock (mapM_ (TLS.sendData ctx))
@@ -140,3 +141,53 @@ connectPaper (Credentials keyId secret) action = do
     Left _ -> pure connectionFailure
     Right attempt -> pure attempt
   where refused = pure (Finished (UncertainOrder SubscriptionFailed))
+
+-- The WebSocket decoder accepts frames in either direction and drops
+-- reserved bits before delivering application data. No extensions are
+-- negotiated here. Check each server header before passing a complete
+-- frame to the library for assembly and control-message handling.
+serverReader :: TLS.Context -> IO (IO (Maybe B.ByteString))
+serverReader ctx = do
+  buffer <- newIORef B.empty
+  upgraded <- newIORef False
+  let invalid = throwIO (WS.ParseException "invalid paper stream header")
+      pull = do
+        block <- TLS.recvData ctx
+        when (B.null block) (throwIO WS.ConnectionClosed)
+        pure block
+      -- A TLS record can contain part of the HTTP upgrade or multiple frames.
+      header parts total suffix = do
+        chunk <- pull
+        let (before,after) = B.breakSubstring "\r\n\r\n" (suffix <> chunk)
+            used = B.length before + 4 - B.length suffix
+        if B.null after then do
+          when (total + B.length chunk > 16384) invalid
+          let combined = suffix <> chunk
+          header (chunk:parts) (total + B.length chunk) (B.drop (B.length combined - 3) combined)
+        else do
+          when (total + used > 16384) invalid
+          writeIORef buffer (B.drop 4 after)
+          writeIORef upgraded True
+          pure (B.concat (reverse (B.take used chunk:parts)))
+      takeBytes n = readIORef buffer >>= collect [] n
+      collect parts n chunk
+        | B.length chunk >= n = do
+            let (prefix,rest) = B.splitAt n chunk
+            writeIORef buffer rest
+            pure (B.concat (reverse (prefix:parts)))
+        | otherwise = pull >>= collect (chunk:parts) (n - B.length chunk)
+      frame = do
+        prefix <- takeBytes 2
+        let flags = Bytes.index prefix 0
+            marker = Bytes.index prefix 1
+        when (flags .&. 0x70 /= 0 || marker >= 128) invalid
+        extra <- takeBytes (case marker of 126 -> 2; 127 -> 8; _ -> 0)
+        let size = if B.null extra then fromIntegral marker
+                   else Bytes.foldl' (\acc b -> acc * 256 + fromIntegral b) (0 :: Integer) extra
+        unless (size <= fromIntegral messageBytes &&
+                (marker /= 126 || size >= 126) && (marker /= 127 || size >= 65536)) invalid
+        payload <- takeBytes (fromInteger size)
+        pure (prefix <> extra <> payload)
+  pure $ do
+    ready <- readIORef upgraded
+    Just <$> if ready then frame else header [] 0 B.empty

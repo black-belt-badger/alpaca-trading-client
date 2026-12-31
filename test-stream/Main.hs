@@ -148,12 +148,25 @@ run = do
       (result,()) <- concurrently (watch unexpected) (subscribe peer ack (\ws -> WS.sendBinaryData ws bad))
       check "invalid frame must not reconnect" (result == UncertainOrder InvalidUpdate)
       quiet
-    -- A final continuation with no preceding data frame raises code 1002.
-    (protocol,()) <- concurrently (watch unexpected) $
-      subscribeWithTLS peer ack (\ctx _ -> TLS.sendData ctx (L.pack [0x80, 0x00]))
-    check "unexpected continuation must not reconnect" (protocol == UncertainOrder InvalidUpdate)
+    -- A valid order payload must not reach the callback in a frame
+    -- carrying reserved flags or a server mask. Split the frame header.
+    let bytes = B.length event
+        len = [fromIntegral (bytes `div` 256), fromIntegral bytes]
+        packet first second mask = L.pack ([first,second] ++ len ++ mask) <> L.fromStrict event
+    check "fixture length" (bytes >= 126 && bytes < 65536)
+    forM_ [L.pack [0x80,0], packet 0xc2 126 [], packet 0x82 254 [0,0,0,0]] $ \bad -> do
+      (protocol,()) <- concurrently (watch unexpected) $
+        subscribeWithTLS peer ack (\ctx _ -> TLS.sendData ctx bad)
+      check "invalid frame must stop" (protocol == UncertainOrder InvalidUpdate)
+      quiet
+    (valid,()) <- concurrently (watch (const (pure Stop))) $
+      subscribeWithTLS peer ack $ \ctx _ -> do
+        let (first,restBytes) = L.splitAt 1 (packet 0x82 126 [])
+        TLS.sendData ctx first
+        TLS.sendData ctx restBytes
+    check "split header" (valid == Stopped)
     quiet
-    putStrLn "PASS malformed JSON, invalid continuation and oversized frame stop without recovery"
+    putStrLn "PASS split header, malformed JSON, invalid continuation, masked, reserved and oversized frames"
     let denied = subscribe peer "{\"stream\":\"listening\",\"data\":{\"streams\":[]}}" (const (pure ()))
     forM_ [denied, dropped >> denied] $ \scenario -> do
       (result,()) <- concurrently (watch (const (pure Continue))) scenario
