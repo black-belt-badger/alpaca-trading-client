@@ -122,6 +122,11 @@ run = do
     forM_ [respond "429" "{}", respond "307" "{}", "HTTP/1.1 503 Busy\r\nRetry-After: 30\r\n\r\n",
            "HTTP/1.1 200 OK\r\nX-RateLimit-Remaining: 0\r\nContent-Length: 2\r\n\r\n{}"] $ \stop ->
       verify "no followup allowed" (step post stop) uncertain
+    forM_ ["200","403","422","500","503"] $ \code -> do
+      let truncated = B.init (respond code "{}")
+          ambiguous = "HTTP/1.1 " <> code <> " Fixture\r\nContent-Length: 2\r\nContent-Length: 1\r\n\r\n{}"
+      verify "truncated submission reply" (step post truncated) uncertain
+      verify "conflicting lengths" (step post ambiguous) uncertain
     forM_ [False,True] $ \afterDrop -> do
       sent <- newEmptyMVar
       -- Keep the peer open while cancelling the caller.

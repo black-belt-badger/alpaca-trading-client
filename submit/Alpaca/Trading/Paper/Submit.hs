@@ -91,4 +91,4 @@ submitPaper (Credentials key secret) buy = do
           queued = either (const False) (not . B.null) <$> TLS.recvDataWith ctx (pure ())
       _ <- mark
       TLS.sendData ctx (L.fromStrict request)
-      framedResponse (`elem` [200,403]) limits final pull queued
+      framedResponse recoverable limits final pull queued
