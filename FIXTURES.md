@@ -30,7 +30,7 @@ The post-release check pins the public paper hostname in the local assertions.
 
 ```
 1aad3839bbf564b5ad58d5e4d2f374765198d401d913f8002aab11ded9490644  CHANGELOG.md
-5f05dbafe78cd27d8120c80e99cbafc1f2d901f298b4a1c04b6bd42e648d4bac  GUIDE.md
+37e9c1f6468a85e3e6b53034533542ecdccb7adf3e0d8e682bff91d4335a7aaa  GUIDE.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  LICENSE
 e87768bb7f37f8b4d4c38ed3712855a39838ec5a2999d4a571ec9206f235477a  README.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  examples/offline-consumer/LICENSE
@@ -56,6 +56,7 @@ d2355c5deb3b874685eda5774bb673799277aa90a34e23c8b80dd08a65470424  test-offline/M
 f6c9a82af0894e906a3966095c2712fc8774cc9e4d3e513e49799530a1135f13  test-offline/WireTest.hs
 b3ad6831ca336dd79cd927e39a07d18356243045b6d4387e5edf6c5ad17cc6f1  test/Main.hs
 7036bb0eb94391a57db82146c9e338f926f2b40bd03fa5066354c3870a3593b6  test/OrdinaryPeer.hs
+0c7cf5a26192093c9c4982034adcacac86e5ea40cf9ce12f88119b8896a4377b  test/PEER-AUDIT.md
 bbab11ebd6b1ae27b246d3548f3c2c9d740d1087a8db770287cfd945b3192cf1  test/namespace.sh
 55259de9e91d461e7acdede02ff426e929dc6276533df756bb90638b2a2197fc  test/peer.py
 ```

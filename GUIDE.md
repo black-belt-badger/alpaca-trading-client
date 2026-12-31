@@ -169,6 +169,8 @@ against the reviewed policy in the repository root. The remaining peer is
 `test/peer.py`. Each manifest names it explicitly. Both launch paths pass it
 to `test/namespace.sh`, which starts the interpreter. The guest also copies
 the interpreter and its runtime. The fixture ledger covers the launcher scripts.
+See the [transport peer audit](test/PEER-AUDIT.md) for the ordered cases,
+namespace and guest evidence, and Haskell migration boundaries.
 
 From a clean checkout with the released API sibling present, use a fresh
 output directory and the full comparison commit from the target branch:
