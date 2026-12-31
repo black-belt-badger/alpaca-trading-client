@@ -10,6 +10,7 @@ import Control.Exception (bracket)
 import Control.Monad (unless, forM_)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as L
+import qualified Data.Char as Char
 import Data.IORef
 import qualified Network.Socket as S
 import qualified Network.TLS as TLS
@@ -129,6 +130,18 @@ run = do
           mapM_ (WS.sendBinaryData ws) [trade partial "", event, event, trade stale "exec0"]
     watchPaperOrder keys "invalid" unexpected >>= check "invalid UUID" . (== UncertainOrder InvalidOrder)
     quiet
+    -- Retain the challenge response, but omit a mandatory upgrade field.
+    forM_ ["upgrade:", "connection:"] $ \field -> do
+      (result,()) <- concurrently (watch unexpected) $ peer $ \ctx -> do
+        let remove = B.unlines . filter (not . B.isPrefixOf field . B.map Char.toLower) . B.lines
+            send bytes = TLS.sendData ctx (L.fromStrict (remove (L.toStrict bytes)))
+        stream <- makeStream (Just <$> TLS.recvData ctx) (mapM_ send)
+        pending <- WS.makePendingConnectionFromStream stream WS.defaultConnectionOptions
+        _ <- WS.acceptRequest pending
+        TLS.recvData ctx >>= check "no auth before valid upgrade" . B.null
+      check "incomplete upgrade" (result == UncertainOrder ConnectionFailed)
+      quiet
+    putStrLn "PASS missing upgrade fields stop before authorization"
     let (prefix,suffix) = B.breakSubstring "000000000001" filled
         other = prefix <> "000000000002" <> B.drop 12 suffix
     forM_ [("200",filled),("503","{}"),("200",stale),("200",other),("200","{}")] $ \(code,payload) -> do
@@ -154,7 +167,7 @@ run = do
         len = [fromIntegral (bytes `div` 256), fromIntegral bytes]
         packet first second mask = L.pack ([first,second] ++ len ++ mask) <> L.fromStrict event
     check "fixture length" (bytes >= 126 && bytes < 65536)
-    forM_ [L.pack [0x80,0], packet 0xc2 126 [], packet 0x82 254 [0,0,0,0]] $ \bad -> do
+    forM_ [L.pack [0x88,3,3,232,255], L.pack [0x80,0], packet 0xc2 126 [], packet 0x82 254 [0,0,0,0]] $ \bad -> do
       (protocol,()) <- concurrently (watch unexpected) $
         subscribeWithTLS peer ack (\ctx _ -> TLS.sendData ctx bad)
       check "invalid frame must stop" (protocol == UncertainOrder InvalidUpdate)
@@ -166,7 +179,7 @@ run = do
         TLS.sendData ctx restBytes
     check "split header" (valid == Stopped)
     quiet
-    putStrLn "PASS split header, malformed JSON, invalid continuation, masked, reserved and oversized frames"
+    putStrLn "PASS split header, invalid close reason, malformed JSON, invalid continuation, masked, reserved and oversized frames"
     let denied = subscribe peer "{\"stream\":\"listening\",\"data\":{\"streams\":[]}}" (const (pure ()))
     forM_ [denied, dropped >> denied] $ \scenario -> do
       (result,()) <- concurrently (watch (const (pure Continue))) scenario

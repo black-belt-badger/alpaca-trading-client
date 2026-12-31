@@ -18,9 +18,11 @@ import qualified Data.ByteString as Bytes
 import Data.Aeson (encode, object, (.=))
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as L
+import qualified Data.Char as Char
+import Data.Either (isLeft)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text (Text, toLower)
-import Data.Text.Encoding (decodeUtf8)
+import Data.Text.Encoding (decodeUtf8, decodeUtf8')
 import qualified Network.TLS as TLS
 import qualified Network.WebSockets as WS
 import Network.WebSockets.Stream (makeStream)
@@ -166,9 +168,11 @@ serverReader ctx = do
           header (chunk:parts) (total + B.length chunk) (B.drop (B.length combined - 3) combined)
         else do
           when (total + used > 16384) invalid
+          let response = B.concat (reverse (B.take used chunk:parts))
+          unless (validUpgrade response) invalid
           writeIORef buffer (B.drop 4 after)
           writeIORef upgraded True
-          pure (B.concat (reverse (B.take used chunk:parts)))
+          pure response
       takeBytes n = readIORef buffer >>= collect [] n
       collect parts n chunk
         | B.length chunk >= n = do
@@ -187,7 +191,32 @@ serverReader ctx = do
         unless (size <= fromIntegral messageBytes &&
                 (marker /= 126 || size >= 126) && (marker /= 127 || size >= 65536)) invalid
         payload <- takeBytes (fromInteger size)
+        -- Reject an invalid close reason before the library echoes it.
+        when (flags .&. 0x0f == 8 && (size == 1 || isLeft (decodeUtf8' (B.drop 2 payload)))) invalid
         pure (prefix <> extra <> payload)
   pure $ do
     ready <- readIORef upgraded
     Just <$> if ready then frame else header [] 0 B.empty
+
+-- The library verifies the challenge and status. Also require an HTTP/1.1
+-- upgrade to the unextended protocol before sending the authorization JSON.
+validUpgrade :: B.ByteString -> Bool
+validUpgrade raw = case B.split '\n' (B.dropEnd 4 raw) of
+  first:rest -> "HTTP/1.1 101 " `B.isPrefixOf` first && all validLine (first:rest)
+    && all validField fields
+    && values "upgrade" == ["websocket"]
+    && "upgrade" `elem` concatMap (map trim . B.split ',') (values "connection")
+    && length (values "sec-websocket-accept") == 1
+    && all (null . values) ["sec-websocket-extensions","sec-websocket-protocol",
+                            "transfer-encoding","content-length"]
+    where
+      fields = map (B.break (== ':') . B.map Char.toLower . stripCR) rest
+      validField (name,value) = not (B.null name || B.null value) &&
+        B.all (\c -> Char.isAscii c && (Char.isAlphaNum c || c `elem` ("!#$%&'*+-.^_`|~" :: String))) name
+      values name = [trim (B.drop 1 v) | (k,v) <- fields, k == name]
+  _ -> False
+  where
+    stripCR line = maybe line id (B.stripSuffix "\r" line)
+    validLine line = B.all (\c -> c == '\t' || c >= ' ' && c /= '\DEL') (stripCR line)
+    trim = B.dropWhileEnd space . B.dropWhile space
+    space c = c == ' ' || c == '\t'
