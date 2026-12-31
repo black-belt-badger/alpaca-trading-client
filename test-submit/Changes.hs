@@ -71,6 +71,10 @@ runChanges keys buy common step respond quiet = do
     (got, Just (result,first,second)) -> got == receipt && result == ReplacementRejected oldId newId &&
       cumulativeFill (trackedObservation first) == 10 && observedStatus (trackedObservation second) == Rejected
     _ -> False
+  verify "fill after rejection" replace (pair (snapshot False "filled" "10" "05") rejected) $
+    \out -> case out of
+      (_,Just (Unresolved,first,_)) -> cumulativeFill (trackedObservation first) == 10
+      _ -> False
   verify "complete ack" replace (step patch (ok ack) >> step (get oldId) (ok old) >> step (get newId) (ok new))
     $ \out -> case out of
       (got, Just (result,_,_)) -> got == receipt && result == ReplacementObserved oldId newId
@@ -112,6 +116,9 @@ runChanges keys buy common step respond quiet = do
         got == expected && settlement == result && cumulativeFill (trackedObservation order) == qty
   verify "pending then canceled" cancelOrder (sent >> observed waiting >> observed final)
     (outcome acknowledged (CancelObserved 4) 4)
+  verify "cancel fails, order still trading" cancelOrder
+    (sent >> observed waiting >> observed (snapshot False "partially_filled" "4" "04"))
+    (outcome acknowledged Unresolved 4)
   verify "fill beats cancel" cancelOrder (sent >> observed waiting >> observed complete)
     (outcome acknowledged (TargetClosed Filled 10) 10)
   verify "refused" cancelOrder (step (delete oldId) (respond "422" "{}") >> observed complete)

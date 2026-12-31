@@ -316,7 +316,9 @@ calling thread. No durable journal or automatic retry is provided.
    ID and the new price in cents. `replacePaper` attempts one PATCH. A
    matching reply names a candidate. The Client checks the original and
    candidate with one GET each. Only `ReplacementObserved` confirms the
-   change. `ReplacementRejected` reports a competing fill on the original.
+   change. `ReplacementRejected` reports a rejected successor. Inspect the
+   original snapshot for any fills. A later full fill can leave the sequence
+   `Unresolved` with both observations retained.
    A missing pair leaves the outcome unresolved. If the reply was lost,
    `recoverReplacementPaper` reads the original by UUID and the successor
    by the reserved client ID without writing. Retain any partial fill on

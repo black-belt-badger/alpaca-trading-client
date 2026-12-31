@@ -144,7 +144,8 @@ trackPaper keys buy uid = do
 
 -- | One PATCH, then at most one GET per order. A successful response names
 -- the candidate but does not establish an effective replacement. Nothing
--- means that the pair could not be settled. Do not retry the write.
+-- means no usable pair. Check settlement even when both snapshots are
+-- present, since a later fill may leave chronology unresolved. Never retry.
 replacePaper :: PaperCredentials -> Replacement
              -> IO (WriteReceipt, Maybe (Settlement, TrackedOrder, TrackedOrder))
 replacePaper keys change = do
