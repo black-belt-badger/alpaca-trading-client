@@ -152,6 +152,7 @@ serverReader :: TLS.Context -> IO (IO (Maybe B.ByteString))
 serverReader ctx = do
   buffer <- newIORef B.empty
   upgraded <- newIORef False
+  fragmentBytes <- newIORef Nothing
   let invalid = throwIO (WS.ParseException "invalid paper stream header")
       pull = do
         block <- TLS.recvData ctx
@@ -181,15 +182,31 @@ serverReader ctx = do
             pure (B.concat (reverse (prefix:parts)))
         | otherwise = pull >>= collect (chunk:parts) (n - B.length chunk)
       frame = do
-        prefix <- takeBytes 2
-        let flags = Bytes.index prefix 0
-            marker = Bytes.index prefix 1
-        when (flags .&. 0x70 /= 0 || marker >= 128) invalid
+        -- Check each known header constraint before waiting for more bytes.
+        first <- takeBytes 1
+        previous <- readIORef fragmentBytes
+        let flags = Bytes.index first 0
+            opcode = flags .&. 15
+            final = flags .&. 0x80 /= 0
+            control = opcode >= 8
+            allowed = if control then final && opcode `elem` [8,9,10]
+                      else case previous of
+                        Nothing -> opcode == 1 || opcode == 2
+                        Just _ -> opcode == 0
+        unless (allowed && flags .&. 0x70 == 0) invalid
+        second <- takeBytes 1
+        let marker = Bytes.index second 0
+            prefix = first <> second
+        when (marker >= 128 || (control && marker > 125) || (opcode == 8 && marker == 1)) invalid
         extra <- takeBytes (case marker of 126 -> 2; 127 -> 8; _ -> 0)
         let size = if B.null extra then fromIntegral marker
                    else Bytes.foldl' (\acc b -> acc * 256 + fromIntegral b) (0 :: Integer) extra
         unless (size <= fromIntegral messageBytes &&
                 (marker /= 126 || size >= 126) && (marker /= 127 || size >= 65536)) invalid
+        unless control $ do
+          let total = maybe 0 id previous + size
+          when (total > fromIntegral messageBytes) invalid
+          writeIORef fragmentBytes (if final then Nothing else Just total)
         payload <- takeBytes (fromInteger size)
         -- Reject an invalid close reason before the library echoes it.
         when (flags .&. 0x0f == 8 && (size == 1 || isLeft (decodeUtf8' (B.drop 2 payload)))) invalid

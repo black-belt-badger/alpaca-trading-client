@@ -167,7 +167,10 @@ run = do
         len = [fromIntegral (bytes `div` 256), fromIntegral bytes]
         packet first second mask = L.pack ([first,second] ++ len ++ mask) <> L.fromStrict event
     check "fixture length" (bytes >= 126 && bytes < 65536)
-    forM_ [L.pack [0x88,3,3,232,255], L.pack [0x80,0], packet 0xc2 126 [], packet 0x82 254 [0,0,0,0]] $ \bad -> do
+    let invalidFrames = [ L.pack [0x88,3,3,232,255], L.pack [0x80,0]
+                        , packet 0xc2 126 [], packet 0x82 254 [0,0,0,0]
+                        , L.pack [0x83,1], L.pack [0x09,1], L.pack [0x88,1] ]
+    forM_ invalidFrames $ \bad -> do
       (protocol,()) <- concurrently (watch unexpected) $
         subscribeWithTLS peer ack (\ctx _ -> TLS.sendData ctx bad)
       check "invalid frame must stop" (protocol == UncertainOrder InvalidUpdate)
@@ -179,7 +182,15 @@ run = do
         TLS.sendData ctx restBytes
     check "split header" (valid == Stopped)
     quiet
-    putStrLn "PASS split header, invalid close reason, malformed JSON, invalid continuation, masked, reserved and oversized frames"
+    (fragmented,()) <- concurrently (watch (const (pure Stop))) $
+      subscribeWithTLS peer ack $ \ctx _ -> do
+        let (begin,end) = B.splitAt 1 event
+            remaining = B.length end
+        TLS.sendData ctx (L.pack [2,1] <> L.fromStrict begin <>
+          L.pack [128,126,fromIntegral (remaining `div` 256),fromIntegral remaining] <> L.fromStrict end)
+    check "fragmented binary" (fragmented == Stopped)
+    quiet
+    putStrLn "PASS split header, fragmentation, reserved opcode before EOF, invalid close reason, malformed JSON, invalid continuation, masked, reserved and oversized frames"
     let denied = subscribe peer "{\"stream\":\"listening\",\"data\":{\"streams\":[]}}" (const (pure ()))
     forM_ [denied, dropped >> denied] $ \scenario -> do
       (result,()) <- concurrently (watch (const (pure Continue))) scenario

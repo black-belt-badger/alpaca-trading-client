@@ -155,16 +155,16 @@ and the nine one-shot reads are unchanged.
 `watchPaperOrder credentials orderUUID callback` is network-capable.
 It connects only to `wss://paper-api.alpaca.markets/stream` using the
 same CA bundle and paper credentials as HTTPS. It requires authorization,
-a maximum 16 KiB upgrade response header
-and an acknowledgement for exactly `trade_updates`. The callback receives
+an upgrade response header of at most 16 KiB and an acknowledgement for exactly `trade_updates`. The callback receives
 advancing cumulative snapshots of that order from binary or text JSON.
 A complete snapshot is usable even when the execution ID is absent.
 Return `Continue` to wait or `Stop` to finish with `Stopped`. Equal
-duplicates and older snapshots are ignored. Invalid JSON and framing
-errors, including reserved bits, server masking and frames or messages
-above 64 KiB, stop observation
-without a recovery request. Protocol close 1002 also stops the run. Conflicting updates can
-end the observation with `UncertainOrder`.
+duplicates and older snapshots are ignored. Invalid JSON, reserved opcodes
+or bits, server masking, invalid continuation sequences, malformed close
+text and frames or messages above 64 KiB stop the observation without a
+recovery request. Conflicting snapshots can also leave the order uncertain.
+This bounded observer relies on the WebSocket library for protocol handling.
+It does not claim exhaustive validation of every wire encoding.
 
 On a lost connection, idle timeout or close code 1000, 1001, 1011,
 1012 or 1013 the observer closes the socket,
