@@ -230,6 +230,7 @@ test-suite paper-submit
   type: exitcode-stdio-1.0
   main-is: Main.hs
   other-modules:
+      Changes
       Paths_alpaca_trading_client
   autogen-modules:
       Paths_alpaca_trading_client

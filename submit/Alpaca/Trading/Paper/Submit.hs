@@ -1,11 +1,13 @@
 -- | Opt-in paper writes. A call may place a paper order. Reserve a
 -- unique client ID first and never resubmit on ambiguity or cancellation.
 module Alpaca.Trading.Paper.Submit
-  ( Submission(..), Source(..), submitPaper ) where
+  ( Submission(..), Source(..), submitPaper, replacePaper ) where
 
 import Alpaca.Trading.OrderLifecycle
   ( DayLimitBuy, Observation, submissionBody, submissionClientId
-  , submissionDenied, submissionEvidence, submissionLookup )
+  , submissionDenied, submissionEvidence, submissionLookup
+  , TrackedOrder, trackedId, Replacement, replacementBody, replacementOriginal
+  , replacementId, confirmReplacement, WriteReceipt(..), Settlement, validOrderId )
 import Alpaca.Trading.Paper.Dispatch (approved, host)
 import Alpaca.Trading.Paper.Engine (PaperCredentials(..), deadlineWithStatus, withPaperTLS)
 import Alpaca.Trading.Paper.Response
@@ -35,10 +37,10 @@ data Submission
 -- Each attempt has a separate 30 second deadline. Cancellation propagates.
 -- No persistence or cross-call deduplication. Use a threaded runtime.
 submitPaper :: PaperCredentials -> DayLimitBuy -> IO Submission
-submitPaper (Credentials key secret) buy = do
+submitPaper keys buy = do
   sent <- newIORef False
   final <- newIORef Nothing
-  answer <- exchange final (writeIORef sent True) post
+  answer <- exchange recoverable final (writeIORef sent True) post
   case answer of
     Right (code,hs,bytes)
       | submissionDenied code bytes -> pure SubmissionDenied
@@ -54,21 +56,12 @@ submitPaper (Credentials key secret) buy = do
         -- Incomplete framing after a final status can hide throttling.
         Just _ -> pure SubmissionUnresolved
   where
-    limits = production { maxBody = 65536 }
-    prefix line = line <> " HTTP/1.1\r\nHost: " <> host <>
-      "\r\nConnection: close\r\nAccept-Encoding: identity\r\n"
-    auth = "APCA-API-KEY-ID: " <> key <> "\r\nAPCA-API-SECRET-KEY: " <> secret <> "\r\n"
     body = submissionBody buy
-    post = prefix "POST /v2/orders" <> auth <> "Content-Type: application/json\r\nContent-Length: " <>
+    post = prefix "POST /v2/orders" <> auth keys <> "Content-Type: application/json\r\nContent-Length: " <>
       B.pack (show (B.length body)) <> "\r\n\r\n" <> body
     observe via 200 bytes = uncurry (Observed via) <$> submissionEvidence buy bytes
     observe _ _ _ = Nothing
     recoverable code = code `elem` [200,403,422] || (code >= 500 && code < 600)
-    permitsLookup hs = lookup "retry-after" hs == Nothing &&
-      case [v | ("x-ratelimit-remaining",v) <- hs] of
-        [] -> True
-        [v] -> B.all (\c -> c >= '0' && c <= '9') v && B.any (/= '0') v
-        _ -> False
     reconcile = do
       let request = submissionLookup buy
           unsigned = prefix ("GET " <> encodeUtf8 (target request))
@@ -77,18 +70,85 @@ submitPaper (Credentials key secret) buy = do
         then pure SubmissionUnresolved
         else do
           final <- newIORef Nothing
-          result <- exchange final (pure ()) (unsigned <> auth <> "\r\n")
+          result <- exchange recoverable final (pure ()) (unsigned <> auth keys <> "\r\n")
           pure $ case result of
             Right (code,_,bytes) | Just seen <- observe FromLookup code bytes -> seen
             _ -> SubmissionUnresolved
-    exchange final mark request = deadlineWithStatus limits final $ withPaperTLS $ \ctx -> do
-      let pull = do
-            bytes <- TLS.recvData ctx
-            when (B.null bytes) $ do
-              clean <- TLS.closeNotifyReceived ctx
-              unless clean (readIORef final >>= throwIO . InvalidResponse)
-            pure bytes
-          queued = either (const False) (not . B.null) <$> TLS.recvDataWith ctx (pure ())
-      _ <- mark
-      TLS.sendData ctx (L.fromStrict request)
-      framedResponse recoverable limits final pull queued
+
+type Reply = (Int, [(B.ByteString,B.ByteString)], B.ByteString)
+
+limits :: Limits
+limits = production { maxBody = 65536 }
+prefix :: B.ByteString -> B.ByteString
+prefix line = line <> " HTTP/1.1\r\nHost: " <> host <>
+  "\r\nConnection: close\r\nAccept-Encoding: identity\r\n"
+auth :: PaperCredentials -> B.ByteString
+auth (Credentials key secret) = "APCA-API-KEY-ID: " <> key <> "\r\nAPCA-API-SECRET-KEY: " <> secret <> "\r\n"
+
+permitsLookup :: [(B.ByteString,B.ByteString)] -> Bool
+permitsLookup hs = lookup "retry-after" hs == Nothing &&
+  case [v | ("x-ratelimit-remaining",v) <- hs] of
+    [] -> True
+    [v] -> B.all (\c -> c >= '0' && c <= '9') v && B.any (/= '0') v
+    _ -> False
+
+exchange :: (Int -> Bool) -> IORef (Maybe Int) -> IO () -> B.ByteString -> IO (Either PaperError Reply)
+exchange want final mark request = deadlineWithStatus limits final $ withPaperTLS $ \ctx -> do
+  let pull = do
+        bytes <- TLS.recvData ctx
+        when (B.null bytes) $ do
+          clean <- TLS.closeNotifyReceived ctx
+          unless clean (readIORef final >>= throwIO . InvalidResponse)
+        pure bytes
+      queued = either (const False) (not . B.null) <$> TLS.recvDataWith ctx (pure ())
+  _ <- mark
+  TLS.sendData ctx (L.fromStrict request)
+  framedResponse want limits final pull queued
+
+-- Internal constructors restrict the signed request to the fixed order path.
+data Operation = Lookup | Patch B.ByteString
+
+orderRequest :: PaperCredentials -> Text -> Operation -> IO (Either WriteReceipt Reply)
+orderRequest keys uid op
+  | not (validOrderId uid) = pure (Left NotDispatched)
+  | otherwise = do
+      sent <- newIORef False
+      final <- newIORef Nothing
+      result <- exchange want final (writeIORef sent True) request
+      case result of
+        Right reply -> pure (Right reply)
+        Left _ -> do
+          attempted <- readIORef sent
+          pure (Left (if attempted then OutcomeUnknown else NotDispatched))
+  where
+    want code = code == 200 || code == 422
+    request = prefix (verb <> " /v2/orders/" <> encodeUtf8 uid) <> auth keys <> entity
+    (verb,entity) = case op of
+      Lookup -> ("GET","\r\n")
+      Patch body -> ("PATCH","Content-Type: application/json\r\nContent-Length: " <>
+        B.pack (show (B.length body)) <> "\r\n\r\n" <> body)
+
+-- | One PATCH, then at most one GET per order. A successful response names
+-- the candidate but does not establish an effective replacement. Nothing
+-- means that the pair could not be settled. Do not retry the write.
+replacePaper :: PaperCredentials -> Replacement
+             -> IO (WriteReceipt, Maybe (Settlement, TrackedOrder, TrackedOrder))
+replacePaper keys change = do
+  let old = trackedId (replacementOriginal change)
+  answer <- orderRequest keys old (Patch (replacementBody change))
+  case answer of
+    Left receipt -> pure (receipt,Nothing)
+    Right (200,headers,ack) | Just new <- replacementId change ack -> do
+      pair <- if permitsLookup headers then verify old new ack else pure Nothing
+      pure (ReplaceAcknowledged old new,pair)
+    _ -> pure (OutcomeUnknown,Nothing)
+  where
+    verify old new ack = do
+      prior <- orderRequest keys old Lookup
+      case prior of
+        Right (200,headers,before) | permitsLookup headers -> do
+          successor <- orderRequest keys new Lookup
+          pure $ case successor of
+            Right (200,_,after) -> confirmReplacement change ack before after
+            _ -> Nothing
+        _ -> pure Nothing

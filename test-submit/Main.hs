@@ -3,6 +3,7 @@ module Main (main) where
 import Alpaca.Trading.OrderLifecycle
 import Alpaca.Trading.Paper
 import Alpaca.Trading.Paper.Submit
+import Changes (runChanges)
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
 import Control.Concurrent.Async
 import Control.Exception (bracket)
@@ -141,4 +142,5 @@ run = do
           cancel worker
           waitCatch worker >>= check "cancel" . either (const True) (const False)
       quiet
+    runChanges keys buy common step respond quiet
     putStrLn "PASS one POST, exact recovery GET, direct observation, rejection, uncertainty, throttling and cancellation"
