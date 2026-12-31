@@ -86,6 +86,7 @@ library
         Alpaca.Trading.Paper.Offline
     other-modules:
         Alpaca.Trading.Paper.Offline.Driver
+        Alpaca.Trading.Paper.Offline.Loopback
         Alpaca.Trading.Paper.Offline.Orders
         Alpaca.Trading.Paper.Offline.PeerWire
         Alpaca.Trading.Paper.Offline.Replay
@@ -134,6 +135,7 @@ test-suite offline-order-updates
       WireTest
       Alpaca.Trading.Paper.Offline
       Alpaca.Trading.Paper.Offline.Driver
+      Alpaca.Trading.Paper.Offline.Loopback
       Alpaca.Trading.Paper.Offline.Orders
       Alpaca.Trading.Paper.Offline.PeerWire
       Alpaca.Trading.Paper.Offline.Replay
