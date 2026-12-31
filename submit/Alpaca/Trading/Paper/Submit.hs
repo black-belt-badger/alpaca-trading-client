@@ -1,13 +1,15 @@
 -- | Opt-in paper writes. A call may place a paper order. Reserve a
 -- unique client ID first and never resubmit on ambiguity or cancellation.
 module Alpaca.Trading.Paper.Submit
-  ( Submission(..), Source(..), submitPaper, trackPaper, replacePaper, cancelPaper ) where
+  ( Submission(..), Source(..), submitPaper, trackPaper, replacePaper, recoverReplacementPaper
+  , cancelPaper, refreshCancellationPaper ) where
 
 import Alpaca.Trading.OrderLifecycle
   ( DayLimitBuy, Observation, submissionBody, submissionClientId
   , submissionDenied, submissionEvidence, submissionLookup
   , TrackedOrder, trackOrder, trackedId, Replacement, replacementBody, replacementOriginal
-  , replacementId, confirmReplacement, WriteReceipt(..), Settlement(..), validOrderId
+  , replacementId, confirmReplacement, replacementLookup, recoverReplacement
+  , WriteReceipt(..), Settlement(..), validOrderId
   , cancelEligible, cancellationEvidence, cancellationResult, trackedObservation
   , observedStatus, Status(PendingCancel) )
 import Alpaca.Trading.Paper.Dispatch (approved, host)
@@ -164,6 +166,33 @@ replacePaper keys change = do
             Right (200,_,after) -> confirmReplacement change ack before after
             _ -> Nothing
         _ -> pure Nothing
+
+-- | Recover a lost PATCH reply without sending a write. Read the
+-- original by UUID and the candidate by its reserved client order ID.
+recoverReplacementPaper :: PaperCredentials -> Replacement
+                        -> IO (Maybe (Settlement, TrackedOrder, TrackedOrder))
+recoverReplacementPaper keys change = do
+  let old = trackedId (replacementOriginal change)
+      request = replacementLookup change
+      unsigned = prefix ("GET " <> encodeUtf8 (target request))
+  before <- orderRequest keys old Lookup
+  case before of
+    Right (200,hs,oldBytes) | permitsLookup hs && approved request unsigned -> do
+      final <- newIORef Nothing
+      result <- exchange (== 200) final (pure ()) (unsigned <> auth keys <> "\r\n")
+      pure $ case result of
+        Right (200,_,newBytes) -> recoverReplacement change oldBytes newBytes
+        _ -> Nothing
+    _ -> pure Nothing
+
+-- | Recheck an open or pending order after an interrupted DELETE.
+-- One GET only. No cancellation receipt is inferred.
+refreshCancellationPaper :: PaperCredentials -> TrackedOrder -> IO (Maybe TrackedOrder)
+refreshCancellationPaper keys prior = do
+  responseBytes <- orderRequest keys (trackedId prior) Lookup
+  pure $ case responseBytes of
+    Right (200,_,bytes) -> cancellationEvidence prior bytes
+    _ -> Nothing
 
 -- | Attempt one DELETE for an eligible tracked order. A 204 is only an
 -- acknowledgement. A 422 refuses the request. In either case, verify state

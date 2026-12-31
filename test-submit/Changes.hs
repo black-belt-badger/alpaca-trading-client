@@ -82,6 +82,21 @@ runChanges keys buy common step respond quiet = do
   forM_ ["",ok original,respond "307" "{}"] $ \bad ->
     verify "no usable acknowledgement" replace (step patch bad) $ \(got,p) ->
       got == OutcomeUnknown && isNothing p
+  let byClient = "GET /v2/orders:by_client_order_id?client_order_id=fixture-next" <> common <> "\r\n"
+      lostThenRecover = do
+        (got,unverified) <- replacePaper keys change
+        check "lost receipt" (got == OutcomeUnknown && isNothing unverified)
+        recoverReplacementPaper keys change
+      recoverScript bytes = step patch "" >> step (get oldId) (ok old) >> step byClient (ok bytes)
+  verify "read-only recovery" lostThenRecover (recoverScript new) $ \out -> case out of
+    Just (result,_,_) -> result == ReplacementObserved oldId newId
+    _ -> False
+  verify "unknown successor" lostThenRecover (recoverScript original) isNothing
+  verify "partial competing fill" replace (pair (snapshot False "partially_filled" "3" "03") rejected) $
+    \out -> case out of
+      (_,Just (result,first,_)) -> result == ReplacementRejected oldId newId &&
+        cumulativeFill (trackedObservation first) == 3 && cancelEligible first
+      _ -> False
   putStrLn "PASS single PATCH, both GETs, lost race, unconfirmed pair and no replay"
   open <- require "partial" (trackOrder buy oldId (snapshot False "partially_filled" "3" "02"))
   let delete uid = route "DELETE" uid <> "\r\n"
@@ -117,4 +132,10 @@ runChanges keys buy common step respond quiet = do
     verify "no DELETE replay" cancelOrder (step (delete oldId) bad) (outcome OutcomeUnknown Unresolved 3)
   verify "stop at quota" cancelOrder (step (delete oldId) "HTTP/1.1 204 OK\r\nX-RateLimit-Remaining: 0\r\n\r\n")
     (outcome acknowledged Unresolved 3)
+  let lostCancel = do
+        answer <- cancelOrder
+        check "interrupted cancellation" (outcome OutcomeUnknown Unresolved 3 answer)
+        refreshCancellationPaper keys open
+  verify "read after lost DELETE" lostCancel (step (delete oldId) "" >> observed final) $
+    maybe False ((== CancelObserved 4) . cancellationResult)
   putStrLn "PASS single DELETE, 204, pending, canceled, competing fill, 422, unresolved and successor"

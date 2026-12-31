@@ -317,14 +317,19 @@ calling thread. No durable journal or automatic retry is provided.
    matching reply names a candidate. The Client checks the original and
    candidate with one GET each. Only `ReplacementObserved` confirms the
    change. `ReplacementRejected` reports a competing fill on the original.
-   A missing pair leaves the outcome unresolved.
+   A missing pair leaves the outcome unresolved. If the reply was lost,
+   `recoverReplacementPaper` reads the original by UUID and the successor
+   by the reserved client ID without writing. Retain any partial fill on
+   the original when the replacement is rejected.
 3. `cancelPaper` accepts a new or partially filled original or confirmed
    successor. It attempts one DELETE. A 204 acknowledges the request and a
    422 refuses it. Both can be followed by one GET, plus one more only if
    cancellation is pending. Check the receipt and settlement separately.
    `CancelObserved` retains the shares filled before cancellation.
    `TargetClosed` distinguishes a competing fill or expiration. On
-   `Unresolved` the last verified snapshot may be stale.
+   `Unresolved` the last verified snapshot may be stale. After a lost
+   receipt `refreshCancellationPaper` allows one explicit GET without
+   repeating the DELETE.
 
 Every exchange uses the fixed paper origin and a 30-second deadline.
 A failed or ambiguous write never starts another write. Follow-up reads
