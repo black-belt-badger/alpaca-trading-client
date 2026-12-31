@@ -86,14 +86,6 @@ library
     , text ==2.1.*
     , tls ==2.6.5
   default-language: Haskell2010
-  if flag(offline-replay) || flag(paper-stream)
-    other-modules:
-        Alpaca.Trading.Paper.Offline.Orders
-    hs-source-dirs:
-        offline
-    build-depends:
-        containers ==0.7.*
-      , time ==1.12.*
   if flag(paper-stream)
     exposed-modules:
         Alpaca.Trading.Paper.Stream
@@ -108,9 +100,12 @@ library
     other-modules:
         Alpaca.Trading.Paper.Offline.Driver
         Alpaca.Trading.Paper.Offline.Loopback
+        Alpaca.Trading.Paper.Offline.Orders
         Alpaca.Trading.Paper.Offline.PeerWire
         Alpaca.Trading.Paper.Offline.Replay
         Alpaca.Trading.Paper.Offline.Session
+    hs-source-dirs:
+        offline
     build-depends:
         containers ==0.7.*
       , stm ==2.5.*

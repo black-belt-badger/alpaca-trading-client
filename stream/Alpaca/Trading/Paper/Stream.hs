@@ -7,9 +7,8 @@ import Alpaca.Trading.Orders (order)
 import Alpaca.Trading.Paper (readPaper)
 import Alpaca.Trading.Paper.Dispatch (host)
 import Alpaca.Trading.Paper.Engine (PaperCredentials(..), deadline, withPaperTLS)
-import Alpaca.Trading.Paper.Offline.Orders
 import Alpaca.Trading.Paper.Response (Limits(..), production)
-import Alpaca.Trading.Read (Outcome(..))
+import Alpaca.Trading.Read (Outcome(..), Token(..))
 import Alpaca.Trading.TradeUpdates
 import Control.Concurrent (threadDelay)
 import Data.Aeson (encode, object, (.=))
@@ -42,12 +41,12 @@ watchPaperOrder :: PaperCredentials -> Text -> (Snapshot -> IO Decision) -> IO R
 watchPaperOrder credentials uid notify = case order uid Nothing of
   Left _ -> pure (UncertainOrder InvalidOrder)
   Right req -> do
-    first <- connectPaper credentials (observe (emptyOrder (toLower uid) req) {freshness = StreamObserved})
+    first <- connectPaper credentials (observe Nothing)
     case first of
       Finished result -> pure result
       Lost tracked -> do
         threadDelay 250000
-        again <- connectPaper credentials (const (recover tracked))
+        again <- connectPaper credentials (const (recover req tracked))
         case again of
           Finished result -> pure result
           Lost _ -> pure (UncertainOrder RecoveryFailed)
@@ -57,27 +56,32 @@ watchPaperOrder credentials uid notify = case order uid Nothing of
       case incoming of
         Left _ -> pure (Lost tracked)
         Right (Right (TradeUpdate (Just ident) event))
-          | ident /= key tracked -> observe tracked ws
+          | ident /= toLower uid -> observe tracked ws
           | otherwise -> advance tracked ws event
         Right (Right OtherStream) -> observe tracked ws
         Right (Right (ListeningReply (Just ["trade_updates"]))) -> observe tracked ws
         _ -> pure (Finished (UncertainOrder InvalidUpdate))
-    advance tracked ws event = do
-      let (updated, _) = applyTrade event tracked
-      case view updated of
-        _ | freshness updated == Uncertain -> pure (Finished (UncertainOrder InvalidUpdate))
-        Just current | generation updated /= generation tracked -> do
-          decision <- notify current
-          case decision of
-            Stop -> pure (Finished Stopped)
-            Continue -> observe updated ws
-        _ -> observe updated ws
-    recover tracked = do
-      response <- readPaper credentials (request tracked)
+    -- Execution metadata may be absent even when the cumulative order
+    -- projection is complete. Compare snapshots independently of fill IDs.
+    advance tracked ws (Just (Update (Known _) value _))
+      | Just current <- snapshot uid value = case tracked of
+          Just old | snapshotTime current < snapshotTime old -> observe tracked ws
+                   | snapshotTime current == snapshotTime old && equivalentSnapshot current old ->
+                       observe tracked ws
+          _ | Just _ <- consistent tracked current -> do
+                decision <- notify current
+                case decision of
+                  Stop -> pure (Finished Stopped)
+                  Continue -> observe (Just current) ws
+            | otherwise -> invalid
+    advance _ _ _ = invalid
+    invalid = pure (Finished (UncertainOrder InvalidUpdate))
+    recover req tracked = do
+      response <- readPaper credentials req
       pure . Finished $ case response of
         Right (Success _ value)
-          | Just current <- snapshot (key tracked) value
-          , Just confirmed <- consistent (view tracked) current -> RecoveredSnapshotOnly confirmed
+          | Just current <- snapshot uid value
+          , Just confirmed <- consistent tracked current -> RecoveredSnapshotOnly confirmed
         _ -> UncertainOrder RecoveryFailed
     consistent Nothing current = Just current
     consistent (Just old) current
@@ -86,7 +90,7 @@ watchPaperOrder credentials uid notify = case order uid Nothing of
       | equivalentSnapshot current old && snapshotTime current == snapshotTime old = Just current
       | otherwise = Nothing
 
-data Attempt = Lost Tracked | Finished Result
+data Attempt = Lost (Maybe Snapshot) | Finished Result
 
 receive :: WS.Connection -> IO (Either MessageError Message)
 receive ws = decodeMessage <$> WS.receiveData ws

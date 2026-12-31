@@ -62,7 +62,10 @@ body status qty sec =
 trade :: B.ByteString -> B.ByteString -> B.ByteString
 trade order ident =
   "{\"stream\":\"trade_updates\",\"data\":{\"event\":\"partial_fill\",\"order\":" <> order <>
-  ",\"timestamp\":\"2026-01-02T03:04:02Z\",\"execution_id\":\"" <> ident <> "\",\"qty\":\"1\",\"price\":\"12.50\"}}"
+  ",\"timestamp\":\"2026-01-02T03:04:02Z\"," <> executionField <> "\"qty\":\"1\",\"price\":\"12.50\"}}"
+  where
+    executionField | B.null ident = ""
+                   | otherwise = "\"execution_id\":\"" <> ident <> "\","
 
 type Peer = (TLS.Context -> IO ()) -> IO ()
 
@@ -120,10 +123,12 @@ run = do
             Nothing -> pure ()
             Just (sock,_) -> S.close sock >> fail "extra connection"
         dropped = subscribe peer ack $ \ws ->
-          mapM_ (WS.sendBinaryData ws) [event, event, trade stale "exec0"]
+          mapM_ (WS.sendBinaryData ws) [trade partial "", event, event, trade stale "exec0"]
     watchPaperOrder keys "invalid" unexpected >>= check "invalid UUID" . (== UncertainOrder InvalidOrder)
     quiet
-    forM_ [("200",filled),("503","{}"),("200",stale),("200",let (a,b) = B.breakSubstring "000000000001" filled in a <> "000000000002" <> B.drop 12 b),("200","{}")] $ \(code,payload) -> do
+    let (prefix,suffix) = B.breakSubstring "000000000001" filled
+        other = prefix <> "000000000002" <> B.drop 12 suffix
+    forM_ [("200",filled),("503","{}"),("200",stale),("200",other),("200","{}")] $ \(code,payload) -> do
       observed <- newIORef []
       let notify x = modifyIORef' observed (decimalText (snapshotQuantity x) :) >> pure Continue
       (result,()) <- concurrently (watch notify) $ do
@@ -144,6 +149,10 @@ run = do
     (lost,()) <- concurrently (watch (const (pure Continue))) (dropped >> peer (const (pure ())))
     check "second disconnect ends the run" (lost == UncertainOrder ConnectionFailed)
     quiet
+    (withoutId,()) <- concurrently (watch (const (pure Stop))) (subscribe peer ack (\ws -> WS.sendBinaryData ws (trade partial "")))
+    check "snapshot without execution ID" (withoutId == Stopped)
+    quiet
+    putStrLn "PASS cumulative fill without execution ID"
     (stopped,()) <- concurrently (watch (const (pure Stop))) (subscribe peer ack (\ws -> WS.sendBinaryData ws event))
     check "callback stop" (stopped == Stopped)
     quiet

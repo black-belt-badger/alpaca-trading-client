@@ -157,6 +157,7 @@ It connects only to `wss://paper-api.alpaca.markets/stream` using the
 same CA bundle and paper credentials as HTTPS. It requires authorization
 and an acknowledgement for exactly `trade_updates`. The callback receives
 advancing cumulative snapshots of that order from binary or text JSON.
+A complete snapshot is usable even when the execution ID is absent.
 Return `Continue` to wait or `Stop` to finish with `Stopped`. Equal
 duplicates and older snapshots are ignored. Conflicting updates can
 end the observation with `UncertainOrder`.

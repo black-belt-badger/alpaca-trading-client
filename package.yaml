@@ -52,12 +52,6 @@ library:
   - Alpaca.Trading.Paper.Engine
   - Alpaca.Trading.Paper.Response
   when:
-  - condition: flag(offline-replay) || flag(paper-stream)
-    source-dirs: offline
-    other-modules: [Alpaca.Trading.Paper.Offline.Orders]
-    dependencies:
-    - containers >= 0.7 && < 0.8
-    - time >= 1.12 && < 1.13
   - condition: flag(paper-stream)
     source-dirs: stream
     exposed-modules: [Alpaca.Trading.Paper.Stream]
@@ -65,10 +59,12 @@ library:
     - aeson >= 2.2 && < 2.3
     - websockets == 0.13.0.0
   - condition: flag(offline-replay)
+    source-dirs: offline
     exposed-modules: [Alpaca.Trading.Paper.Offline]
     other-modules:
     - Alpaca.Trading.Paper.Offline.Driver
     - Alpaca.Trading.Paper.Offline.Loopback
+    - Alpaca.Trading.Paper.Offline.Orders
     - Alpaca.Trading.Paper.Offline.PeerWire
     - Alpaca.Trading.Paper.Offline.Replay
     - Alpaca.Trading.Paper.Offline.Session
