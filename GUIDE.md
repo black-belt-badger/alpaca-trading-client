@@ -263,3 +263,41 @@ describe a layout only and are checked against local API docs.
 The script prints the temporary evidence directory. Keep it private. See the
 [inventory](FIXTURES.md) for regeneration. No live evidence, manual
 release checks or application opt-in protocol are included.
+
+## Reconcile a single paper submission
+
+The separate manual `paper-submit` flag exposes
+`Alpaca.Trading.Paper.Submit`. Use the sibling API pinned in CI.
+The released 0.1.0.0 API lacks the buy contract. Both the default build
+and the stream-only build leave writes disabled.
+
+`submitPaper credentials buy` **can place a paper order**. It accepts
+only an opaque `DayLimitBuy` from `prepareDayLimitBuy`. Verify instrument
+eligibility, set risk limits and persist a fresh client order ID and terms
+before calling. The caller owns those checks and the journal. Never reuse
+an ID for another order. There is no cross-call deduplication.
+
+Each call attempts at most one POST to the fixed paper HTTPS origin.
+After a lost reply before the final status, it attempts one GET using
+the same client order ID. A fully framed but unverified 200 or 403, a
+422 or a server error can also trigger this lookup. Redirects, throttling,
+Retry-After, depleted rate hints and broken framing after the final status
+stop recovery. Both exchanges use the shared TLS policy, with 30 seconds
+per attempt and at most 64 KiB of order or denial JSON.
+
+* `SubmissionNotSent` means the request never reached the send step.
+* `SubmissionDenied` requires the exact 403 insufficient-buying-power
+  envelope. A duplicate-ID error does not prove rejection.
+* `Observed` identifies the source, order UUID and matching observation.
+  Check the status, including possible rejection. It can change later.
+* `SubmissionUnresolved` means the order may exist or fill. This includes
+  a missing, mismatched or failed lookup. Reconcile before any further
+  action. Treat caller cancellation or process loss the same way.
+
+Only the isolated TLS test has exercised this path. It creates a private
+network and certificate bundle, consumes the exact synthetic POST and
+can drop the connection before replying. No provider account is needed.
+
+```sh
+unshare -Urn cabal test --offline -fpaper-submit test:paper-submit
+```

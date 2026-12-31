@@ -47,7 +47,7 @@ sha256sum -c "$out/locks.sha256"
 docs=alpaca-trading-client-0.1.0.0-docs
 stackdocs=$("${locked[@]}" path --local-doc-root --haddock --no-haddock-deps)/alpaca-trading-client-0.1.0.0
 cp -r "dist/doc/html/$docs" "$out/$docs"
-cp -r stack-source-checks.yaml stack-source-checks.yaml.lock LICENSE examples offline stream scripts test test-offline test-stream "$out/$docs/"
+cp -r stack-source-checks.yaml stack-source-checks.yaml.lock LICENSE examples offline stream submit test-submit scripts test test-offline test-stream "$out/$docs/"
 docs_stack=(stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write)
 docs_tools=$("${docs_stack[@]}" path --snapshot-install-root)
 "${docs_stack[@]}" exec -- runghc -package=xml-conduit -package=temporary -Wall -Werror \

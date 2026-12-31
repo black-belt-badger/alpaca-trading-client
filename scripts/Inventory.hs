@@ -22,7 +22,7 @@ main = do
   ledger <- readDocument "FIXTURES.md"
   checkFileLinks
   let expected = [entry | Just entry <- map ledgerEntry (lines ledger)]
-  let roots = ["offline", "stream", "test", "test-offline", "test-stream", "examples", "scripts",
+  let roots = ["offline", "stream", "submit", "test-submit", "test", "test-offline", "test-stream", "examples", "scripts",
                "README.md", "GUIDE.md", "CHANGELOG.md", "LICENSE"]
   members <- concat <$> traverse observe roots
   case compareInventory expected members of
