@@ -99,6 +99,12 @@ The scenario recovers two final REST-confirmed views through a disconnect.
 Both runs reach the same exact views, while one lacks an execution seen in
 the other. The execution cache is advisory and has a fixed retention limit.
 
+Call `recoverOrder` in a Linux namespace with only loopback enabled. The
+scripted peer disconnects after one partial fill. The Client reconnects,
+subscribes again and reads the order a second time. The returned `Recovery`
+keeps the observed execution quantity separate from the cumulative REST
+quantity. Both sockets use local ephemeral ports and invented inputs.
+
 The companion Demo's combined build script runs the finite matrix and an
 isolated loopback peer. The managed driver joins its synthetic workers on
 stop. The loopback peer uses one reader per epoch, checks full requests
