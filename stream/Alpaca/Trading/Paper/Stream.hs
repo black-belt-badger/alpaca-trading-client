@@ -113,7 +113,7 @@ receive ws = (decodeMessage <$> WS.receiveData ws) `catch` protocolError
     -- CloseRequest 1002, not ParseException. Retry only ordinary closure
     -- and explicit transient server closures.
     protocolError err@(WS.CloseRequest code _)
-      | code `elem` [1000, 1001, 1011, 1012, 1013] = throwIO err
+      | code `elem` [1000, 1001, 1011, 1012, 1013, 1014] = throwIO err
       | otherwise = pure (Left MalformedEnvelope)
     protocolError WS.ConnectionClosed = throwIO WS.ConnectionClosed
 
@@ -124,12 +124,14 @@ connectPaper :: PaperCredentials -> (IORef Attempt -> WS.Connection -> IO Attemp
 connectPaper (Credentials keyId secret) action = do
   pending <- newIORef connectionFailure
   result <- deadline production{micros = 90000000} $ \_ -> withPaperTLS $ \ctx -> do
-    readBlock <- serverReader ctx
+    reply <- newIORef (pure ())
+    readBlock <- serverReader ctx (readIORef reply >>= id)
     let limit = WS.SizeLimit (fromIntegral messageBytes)
         options = WS.defaultConnectionOptions
           { WS.connectionFramePayloadSizeLimit = limit, WS.connectionMessageDataSizeLimit = limit }
     stream <- makeStream readBlock (mapM_ (TLS.sendData ctx))
     WS.runClientWithStream stream (B.unpack host) "/stream" options [] $ \ws -> do
+      writeIORef reply (WS.sendCloseCode ws 1014 B.empty)
       WS.sendTextData ws (encode (object ["action" .= ("auth" :: Text),
         "key" .= decodeUtf8 keyId, "secret" .= decodeUtf8 secret]))
       auth <- deadline production (const (receive ws))
@@ -148,8 +150,8 @@ connectPaper (Credentials keyId secret) action = do
 -- reserved bits before delivering application data. No extensions are
 -- negotiated here. Check each server header before passing a complete
 -- frame to the library for assembly and control-message handling.
-serverReader :: TLS.Context -> IO (IO (Maybe B.ByteString))
-serverReader ctx = do
+serverReader :: TLS.Context -> IO () -> IO (IO (Maybe B.ByteString))
+serverReader ctx replyGateway = do
   buffer <- newIORef B.empty
   upgraded <- newIORef False
   fragmentBytes <- newIORef Nothing
@@ -216,6 +218,9 @@ serverReader ctx = do
               application = code >= 3000 && code < 5000
           unless (standard || application) invalid
           when (isLeft (decodeUtf8' (B.drop 2 payload))) invalid
+          -- websockets-0.13 maps the registered Bad Gateway code to 1002.
+          -- Preserve it for an exact close reply and bounded recovery.
+          when (code == 1014) (replyGateway >> throwIO (WS.CloseRequest 1014 L.empty))
         pure (prefix <> extra <> payload)
   pure $ do
     ready <- readIORef upgraded

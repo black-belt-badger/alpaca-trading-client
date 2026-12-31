@@ -167,7 +167,7 @@ This bounded observer relies on the WebSocket library for protocol handling.
 It does not claim exhaustive validation of every wire encoding.
 
 On a lost connection, idle timeout or close code 1000, 1001, 1011,
-1012 or 1013 the observer closes the socket,
+1012, 1013 or 1014 the observer closes the socket,
 waits 250 ms and attempts one new subscription. Only after acknowledgement
 does it request one fresh order by ID. The observation then ends.
 `RecoveredSnapshotOnly` reports a matching, non-regressing REST snapshot.

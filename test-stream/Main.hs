@@ -11,6 +11,8 @@ import Control.Monad (unless, forM_)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as L
 import qualified Data.Char as Char
+import Data.Bits (xor)
+import qualified Data.ByteString as Bytes
 import Data.IORef
 import qualified Network.Socket as S
 import qualified Network.TLS as TLS
@@ -199,6 +201,25 @@ run = do
     check "fragmented binary" (fragmented == Stopped)
     quiet
     putStrLn "PASS split header, fragmentation, reserved opcode before EOF, invalid close reason, malformed JSON, invalid continuation, masked, reserved and oversized frames"
+    (gateway,()) <- concurrently (watch unexpected) $ do
+      subscribeWithTLS peer ack $ \ctx _ -> do
+        TLS.sendData ctx (L.pack [0x88,2,3,246])
+        let collect acc
+              | B.length acc >= 8 = pure (Bytes.unpack acc)
+              | otherwise = do
+                  chunk <- TLS.recvData ctx
+                  check "missing close echo" (not (B.null chunk))
+                  collect (acc <> chunk)
+        response <- collect B.empty
+        case response of
+          [0x88,0x82,a,b,_,_,x,y] -> check "gateway close reply" ([xor a x,xor b y] == [3,246])
+          _ -> fail "expected a masked gateway close"
+      subscribe peer ack (const (rest peer "200" filled))
+    case gateway of
+      RecoveredSnapshotOnly x -> check "gateway recovery" (snapshotStatus x == "filled")
+      _ -> fail "expected recovery after gateway close"
+    quiet
+    putStrLn "PASS gateway close 1014 preserved and reconciled"
     let denied = subscribe peer "{\"stream\":\"listening\",\"data\":{\"streams\":[]}}" (const (pure ()))
     forM_ [denied, dropped >> denied] $ \scenario -> do
       (result,()) <- concurrently (watch (const (pure Continue))) scenario
