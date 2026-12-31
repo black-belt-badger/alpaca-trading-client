@@ -52,6 +52,9 @@ library:
   - Alpaca.Trading.Paper.Engine
   - Alpaca.Trading.Paper.Response
   when:
+  - condition: flag(paper-submit)
+    source-dirs: submit
+    exposed-modules: [Alpaca.Trading.Paper.Submit]
   - condition: flag(paper-stream)
     source-dirs: stream
     exposed-modules: [Alpaca.Trading.Paper.Stream]
@@ -108,7 +111,24 @@ tests:
         - websockets == 0.13.0.0
       else:
         buildable: false
+
+  paper-submit:
+    main: Main.hs
+    source-dirs: test-submit
+    ghc-options: -threaded
+    when:
+    - condition: flag(paper-submit)
+      then:
+        dependencies:
+        - alpaca-trading-client
+        - process >= 1.6 && < 1.7
+      else:
+        buildable: false
 flags:
+  paper-submit:
+    description: Enable one fixed-origin paper submission and bounded recovery
+    manual: true
+    default: false
   paper-stream:
     description: Enable bounded paper trade updates with the matching API
     manual: true

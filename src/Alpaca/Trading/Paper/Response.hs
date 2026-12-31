@@ -1,5 +1,5 @@
 {-# LANGUAGE BangPatterns #-}
-module Alpaca.Trading.Paper.Response (PaperError(..), Limits(..), production, response, checkedResponse) where
+module Alpaca.Trading.Paper.Response (PaperError(..), Limits(..), production, response, checkedResponse, framedResponse) where
 
 import Alpaca.Trading.Read (TradingRead, Outcome, decodeResponse)
 import Control.Exception (Exception, evaluate, throwIO)
@@ -38,6 +38,15 @@ response = checkedResponse (const True)
 checkedResponse :: (ByteString -> Bool) -> Limits -> IORef (Maybe Int) -> TradingRead a
                 -> IO ByteString -> IO Bool -> IO (Outcome a)
 checkedResponse acceptBody lim final r pull queued = do
+  (code,hs,body) <- framedResponse (== 200) lim final pull queued
+  when (code == 200 && not (acceptBody body)) (throwIO (InvalidResponse (Just code)))
+  evaluate (decodeResponse r code hs body)
+
+-- Internal only. Reads still skip error bodies. A submission also needs
+-- the original, bounded denial envelope before classifying a rejection.
+framedResponse :: (Int -> Bool) -> Limits -> IORef (Maybe Int)
+               -> IO ByteString -> IO Bool -> IO (Int, Headers, ByteString)
+framedResponse wantBody lim final pull queued = do
   buffer <- newIORef B.empty
   budget <- newIORef (maxHeaders lim, maxFields lim)
   let invalid :: IO b
@@ -88,7 +97,7 @@ checkedResponse acceptBody lim final r pull queued = do
         if code < 200 && code /= 101 then do
           unless (null te && null cl) invalid
           start
-        else if code /= 200 then evaluate (decodeResponse r code hs B.empty)
+        else if not (wantBody code) then pure (code,hs,B.empty)
         else do
           unless (map lower (values "content-encoding" hs) `elem` [[], ["identity"]])
             (throwIO (UnsupportedEncoding code))
@@ -99,8 +108,7 @@ checkedResponse acceptBody lim final r pull queued = do
               exact count emptyBody >>= endFrame
             (["chunked"],[]) | version == "HTTP/1.1 " -> chunks emptyBody >>= endFrame
             _ -> invalid
-          unless (acceptBody body) invalid
-          evaluate (decodeResponse r code hs body)
+          pure (code,hs,body)
       -- No pipelining. Check both the current record and queued application
       -- data. The close-delimited path has already consumed authenticated EOF.
       endFrame body = do
@@ -114,7 +122,7 @@ checkedResponse acceptBody lim final r pull queued = do
         unless (not (B.null raw) && B.all good raw) invalid
         let add n c = min (maxBody lim + 1) (base*n + digitToInt c)
         pure (B.foldl' add 0 raw)
-      check n body = when (n > maxBody lim - consumed body) (throwIO (BodyTooLarge 200))
+      check n body = when (n > maxBody lim - consumed body) (readIORef final >>= maybe invalid (throwIO . BodyTooLarge))
       exact 0 body = pure body
       exact n body = do
         check n body
