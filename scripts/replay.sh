@@ -34,6 +34,10 @@ bash scripts/check-source.sh
 for path in . examples/offline-consumer ../alpaca-trading-api; do
     (cd "$path"; cp *.cabal "$out/expected"; hpack --force; cmp *.cabal "$out/expected"; cabal check)
 done
+# Compile the packaged launcher against the prepared Stack snapshot before
+# either test driver runs. The contracts test does not have to build tools.
+export PAPER_TEST_SUPERVISOR="$out/supervise-peer"
+bash scripts/isolated.sh --build-supervisor "$PAPER_TEST_SUPERVISOR"
 locked=(stack --system-ghc --no-install-ghc --lock-file=error-on-write)
 "${locked[@]}" path --compiler-exe
 "${locked[@]}" ls dependencies --test >"$out/stack-dependencies"

@@ -256,7 +256,8 @@ run the same command without the outer `unshare -Urn`. The script checks
 this restriction. The peer always requires its own fresh namespace.
 The transport phase builds a threaded supervisor from the locked
 `interactive-process` pin in `stack-source-checks.yaml`. Prepare that
-dependency before an offline replay. Both the native namespace and
+dependency before an offline replay. The replay compiles its packaged
+launcher once and uses it for both Stack and Cabal tests. The native namespace and
 the optional Debian guest need Linux pidfd support. The independent
 Python/OpenSSL peer still checks the TLS wire traffic.
 Use GNU tar and gzip. Cabal Simple generates the API interface and the
