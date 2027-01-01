@@ -3,6 +3,7 @@
 module Main (main) where
 
 import Control.Monad (forM_, unless, when)
+import Data.Aeson (Value, encode, object, (.=))
 import qualified Data.ByteString.Lazy as Lazy
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
@@ -25,6 +26,7 @@ main = do
   setLocaleEncoding utf8
   args <- getArgs
   case args of
+    ["--coverage-policy"] -> Lazy.putStr (encode coveragePolicy <> "\n")
     [checker, bundle, stack] -> do
       checkGuide
       checkDocs stack (takeDirectory stack </> "alpaca-trading-api-0.1.0.0")
@@ -36,13 +38,33 @@ main = do
       IO.writeFile (bundle </> page) (repair raw)
       checkLinks checker bundle
       putStrLn "PASS HTML exports, Hoogle, API references and local documentation links"
-    _ -> die "Usage: Documentation.hs HADDOCK_BUNDLES CABAL_BUNDLE STACK_DOCS"
+    _ -> die "Usage: Documentation.hs --coverage-policy | HADDOCK_BUNDLES CABAL_BUNDLE STACK_DOCS"
+
+publicModule :: Text
+publicModule = "Alpaca.Trading.Paper"
+
+coveragePolicy :: Value
+coveragePolicy = object
+  [ "pairedPrefix" .= ("alpaca-trading-" :: Text)
+  , "packages" .= [object
+      [ "name" .= ("alpaca-trading-client" :: Text)
+      , "publicModules" .= [publicModule]
+      , "pathsPage" .= ("" :: Text)
+      , "privateLink" .= object
+          [ "file" .= ("" :: Text), "page" .= ("" :: Text)
+          , "requiredLink" .= ("" :: Text), "oldTarget" .= ("" :: Text)
+          ]
+      , "crossLinks" .= ([] :: [Value])
+      ]]
+  , "requiredAssets" .= ([] :: [Text])
+  , "baseMethods" .= object []
+  ]
 
 readDocument :: FilePath -> IO Text
 readDocument path = T.replace "\r" "\n" . T.replace "\r\n" "\n" <$> IO.readFile path
 
 page :: FilePath
-page = "Alpaca-Trading-Paper.html"
+page = T.unpack (T.replace "." "-" publicModule) ++ ".html"
 
 require :: Bool -> String -> IO ()
 require ok message = unless ok (die message)
