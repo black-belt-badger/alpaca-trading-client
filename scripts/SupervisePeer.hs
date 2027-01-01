@@ -2,14 +2,16 @@
 
 module Main (main) where
 
+import Control.Concurrent (myThreadId, throwTo)
 import Control.Concurrent.Async (concurrently)
-import Control.Exception (finally)
+import Control.Exception (AsyncException(UserInterrupt), bracket, finally)
 import Control.Monad (unless)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as C
 import System.Environment (getArgs)
 import System.Exit (ExitCode(ExitSuccess))
 import System.IO (hClose, hIsEOF, stderr)
+import System.Posix.Signals (Handler(CatchOnce), installHandler, sigINT, sigTERM)
 import System.Process (CreateProcess(env), proc)
 import Verification.Process.Interactive (Pipes, childError, childInput, childOutput, withChild)
 
@@ -17,8 +19,17 @@ main :: IO ()
 main = do
   args <- getArgs
   case args of
-    [namespace, contracts, peer] -> supervise namespace contracts peer
+    [namespace, contracts, peer] -> withStopHandlers (supervise namespace contracts peer)
     _ -> fail "Usage: supervise-peer NAMESPACE CONTRACTS PEER"
+
+-- A signal must interrupt the owner so both withChild scopes unwind.
+withStopHandlers :: IO () -> IO ()
+withStopHandlers action = do
+  owner <- myThreadId
+  let withHandler signal = bracket
+        (installHandler signal (CatchOnce (throwTo owner UserInterrupt)) Nothing)
+        (\previous -> installHandler signal previous Nothing)
+  withHandler sigINT $ \_ -> withHandler sigTERM (const action)
 
 supervise :: FilePath -> FilePath -> FilePath -> IO ()
 supervise namespace contracts peer = do

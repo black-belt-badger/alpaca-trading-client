@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 locked=(stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write)
 
 build_supervisor() {
-    "${locked[@]}" exec -- ghc -package interactive-process -package async -Wall -Werror -threaded \
+    "${locked[@]}" exec -- ghc -package interactive-process -package async -package unix -Wall -Werror -threaded \
         -outputdir "$tmp" -o "$1" scripts/SupervisePeer.hs
 }
 
