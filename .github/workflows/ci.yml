@@ -56,7 +56,7 @@ jobs:
         run: |
           root="$RUNNER_TEMP/stream"
           mkdir -p "$root"/alpaca-trading-{api,client}
-          api=55f727c0ca663aae3323764f33a8ed81e2c7f277
+          api=b037a2ca8b1845ccba4c935ead637dfae77c1996
           curl -fsSL --retry 3 "https://codeload.github.com/black-belt-badger/alpaca-trading-api/tar.gz/$api" |
             tar xz --strip-components=1 -C "$root/alpaca-trading-api"
           tar xzf "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz" --strip-components=1 -C "$root/alpaca-trading-client"
