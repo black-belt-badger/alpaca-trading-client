@@ -1,5 +1,8 @@
 #!/bin/sh
 set -eu
+if test "$1" = --peer; then
+    exec python3 -I -B -u "$2" "$1"
+fi
 test "$3" != "$(readlink /proc/self/ns/net)"
 test "$4" != "$(readlink /proc/self/ns/mnt)"
 ip link set lo up
@@ -31,6 +34,6 @@ case "$5" in
         "$1" ordinary-peer
         test ! -e no-key-log
         ;;
-    transport) python3 -I -B -u "$2" "$1" ;;
+    transport) "$6" "$7" "$1" "$2" ;;
     *) exit 2 ;;
 esac

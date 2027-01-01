@@ -33,6 +33,7 @@ extra-source-files:
 - scripts/Documentation.hs
 - test/peer.py
 - test/*.sh
+- scripts/SupervisePeer.hs
 dependencies:
 - base >= 4.20 && < 4.21
 - alpaca-trading-api >= 0.1.0.0 && < 0.2
