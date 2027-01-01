@@ -39,6 +39,14 @@ done
 export PAPER_TEST_SUPERVISOR="$out/supervise-peer"
 bash scripts/isolated.sh --build-supervisor "$PAPER_TEST_SUPERVISOR"
 locked=(stack --system-ghc --no-install-ghc --lock-file=error-on-write)
+docs_stack=("${locked[@]}" --stack-yaml stack-source-checks.yaml)
+docs_tools=$("${docs_stack[@]}" path --snapshot-install-root)
+docs_checker="$docs_tools/bin/haddock-bundles"
+docs_runner=("${docs_stack[@]}" exec -- runghc -package=aeson -package=xml-conduit -package=temporary -Wall -Werror scripts/Documentation.hs)
+"${docs_runner[@]}" --coverage-policy > "$out/haddock-coverage.json"
+"$docs_checker" --policy "$out/haddock-coverage.json" check-coverage \
+    alpaca-trading-client.cabal lib "$3" "$(uname -m)-linux" "ghc-$(ghc --numeric-version)" \
+    --flag offline-replay=false --flag paper-stream=false --flag paper-submit=false
 "${locked[@]}" path --compiler-exe
 "${locked[@]}" ls dependencies --test >"$out/stack-dependencies"
 "${locked[@]}" test --ghc-options=-Werror
@@ -52,10 +60,7 @@ docs=alpaca-trading-client-0.1.0.0-docs
 stackdocs=$("${locked[@]}" path --local-doc-root --haddock --no-haddock-deps)/alpaca-trading-client-0.1.0.0
 cp -r "dist/doc/html/$docs" "$out/$docs"
 cp -r stack-source-checks.yaml stack-source-checks.yaml.lock LICENSE examples offline stream submit test-submit scripts test test-offline test-stream "$out/$docs/"
-docs_stack=(stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write)
-docs_tools=$("${docs_stack[@]}" path --snapshot-install-root)
-"${docs_stack[@]}" exec -- runghc -package=xml-conduit -package=temporary -Wall -Werror \
-    scripts/Documentation.hs "$docs_tools/bin/haddock-bundles" "$out/$docs" "$stackdocs"
+"${docs_runner[@]}" "$docs_checker" "$out/$docs" "$stackdocs"
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$out" -cf - "$docs" |
     gzip -n >"$out/$docs.tar.gz"
 mkdir "$out/unpacked"
