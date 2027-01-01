@@ -11,8 +11,8 @@ source archive. Its SHA-256 is `d39e9545ed8c0d4dafeee15b6d392799847064718838509e
 The Git checkout adds three unreleased, disabled-by-default flags. The
 `offline-replay` flag provides synthetic scenarios. The `paper-stream`
 flag adds a bounded paper WebSocket observer, tested with local TLS peers only.
-The separate `paper-submit` flag permits a single paper order per call with
-bounded recovery. It has only been tested against an isolated TLS peer.
+The separate `paper-submit` flag permits a single paper write per call with
+bounded recovery. Submission, replacement and cancellation have only been\ntested against an isolated TLS peer.
 All three require the matching API source described in the guide.
 
 [release]: https://hackage.haskell.org/package/alpaca-trading-client-0.1.0.0

@@ -17,6 +17,8 @@ tools retain their own terms.
   independent final order tuples. `test-offline` supplies the synthetic
   acceptance matrix and assertion perturbations. The shared offline Loopback
   module supplies the scripted WebSocket and REST peers.
+* Synthetic original and successor snapshots in `test-submit/Changes.hs`
+  exercise price changes, cancellation and competing fills over loopback.
 * The opt-in submission peer in `test-submit/Main.hs` uses invented order
   bytes frozen by the Trading API tests. It checks the fixed paper hostname,
   exact synthetic POST and recovery GET, rejection and missing evidence.
@@ -36,10 +38,10 @@ Verify with `bash scripts/check-source.sh`.
 The post-release check pins the public paper hostname in the local assertions.
 
 ```
-9482d3b1e00e09c0fdfafb989bfb8df5bcbc504c5f6f58b21399501caeba9cd3  CHANGELOG.md
-e9de9dd64e802ec3e127422a9280d79d34c8d51ed5e99c32cdca5f66de58e42e  GUIDE.md
+e46928bb369c5713d0cc95000e2aefb09e03a85fb7815a50e42f1f1855f53542  CHANGELOG.md
+fafa717cf12acfe46c627971fc5b56fa26c6724e36a01fe90af7c47c6e5f1835  GUIDE.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  LICENSE
-fab42670764106b25cc2419fa62e11374387945342ce18957f70e786bb1ed25a  README.md
+23e2a991cb7fa9f53e2db053219900bc1bb716faccc394c21d8bebedeb0c0368  README.md
 f4cdd6f91a7c824d17f86df0009df2f1d31fb073404b8ae7c2939740c56daef8  examples/offline-consumer/LICENSE
 a2d79f484d3349308832887a0d96b1ef940287c4c67f108130fafa8a1b7ecfa6  examples/offline-consumer/app/Main.hs
 0fd212ba3277e088ef02e1196d65e6e12ead0fdf7cbf4b97b29221d32b9947ee  examples/offline-consumer/offline-consumer.cabal
@@ -61,11 +63,12 @@ b9751862833a9ebb8b6561aae89410dbf8e3394a9e973e7cb28e09791d11e354  scripts/instal
 990a5a8da397ce4e4b12633ffd67831763a488571c6c9a7025165f3db4c23b17  scripts/isolated.sh
 4724c33fedbd9dcbe3f3d40e917d8eee4fbb2e58695c69e352f586a46c383b0e  scripts/replay.sh
 643897c9fb1a44c8b48c3c8470bb4c9b3633eec57ae159b19a0f88f061b153ee  stream/Alpaca/Trading/Paper/Stream.hs
-52a9d0bac4f4d12beed08d97d628cca385fadf6afba695e71fcff4e27b150884  submit/Alpaca/Trading/Paper/Submit.hs
+da87a44ba52f811e739b57eefcfe48479484112dce0fcfeb6103c0eca2eca519  submit/Alpaca/Trading/Paper/Submit.hs
 d2355c5deb3b874685eda5774bb673799277aa90a34e23c8b80dd08a65470424  test-offline/Main.hs
 110b92d0719e4ab92a3461e0ebd87533510b5ce0467bb8975a799270d1933428  test-offline/WireTest.hs
 d28394274afadc27603102160d3975dc7967a2bdbae04be76e744d977d84fe78  test-stream/Main.hs
-bfbc1fc7ab2ad67348a4bce03bb78af72d3d88e1e80097d8821f47e58077c23a  test-submit/Main.hs
+75e505b5feb2ceae982297eb824d3a3c40d1e676846fa2a6a920922b809bdae8  test-submit/Changes.hs
+df8cb57afaef656ea7f2365c9957fd34d5fc85946c94d259ac13550db9722842  test-submit/Main.hs
 b3ad6831ca336dd79cd927e39a07d18356243045b6d4387e5edf6c5ad17cc6f1  test/Main.hs
 7036bb0eb94391a57db82146c9e338f926f2b40bd03fa5066354c3870a3593b6  test/OrdinaryPeer.hs
 0c7cf5a26192093c9c4982034adcacac86e5ea40cf9ce12f88119b8896a4377b  test/PEER-AUDIT.md

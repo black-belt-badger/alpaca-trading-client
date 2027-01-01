@@ -301,3 +301,39 @@ can drop the connection before replying. No provider account is needed.
 ```sh
 unshare -Urn cabal test --offline -fpaper-submit test:paper-submit
 ```
+
+## Change a limit price or request cancellation
+
+The same default-off `paper-submit` flag enables these paper writes.
+Use only current snapshots from the same account, reserve each client ID,
+serialize operations and persist intent before dispatch. The caller owns
+those checks. Never replay a write after ambiguity or cancellation of the
+calling thread. No durable journal or automatic retry is provided.
+
+1. `trackPaper keys buy uuid` performs one GET for the original and checks
+   its UUID, client order ID and terms. Stop on missing evidence.
+2. Use `prepareReplacement` with the tracked unfilled order, a fresh client
+   ID and the new price in cents. `replacePaper` attempts one PATCH. A
+   matching reply names a candidate. The Client checks the original and
+   candidate with one GET each. Only `ReplacementObserved` confirms the
+   change. `ReplacementRejected` reports a rejected successor. Inspect the
+   original snapshot for any fills. A later full fill can leave the sequence
+   `Unresolved` with both observations retained.
+   A missing pair leaves the outcome unresolved. If the reply was lost,
+   `recoverReplacementPaper` reads the original by UUID and the successor
+   by the reserved client ID without writing. Retain any partial fill on
+   the original when the replacement is rejected.
+3. `cancelPaper` accepts a new or partially filled original or confirmed
+   successor. It attempts one DELETE. A 204 acknowledges the request and a
+   422 refuses it. Both can be followed by one GET, plus one more only if
+   cancellation is pending. Check the receipt and settlement separately.
+   `CancelObserved` retains the shares filled before cancellation.
+   `TargetClosed` distinguishes a competing fill or expiration. On
+   `Unresolved` the last verified snapshot may be stale. After a lost
+   receipt `refreshCancellationPaper` allows one explicit GET without
+   repeating the DELETE.
+
+Every exchange uses the fixed paper origin and a 30-second deadline.
+A failed or ambiguous write never starts another write. Follow-up reads
+stop on throttling, missing evidence or the read bound. The isolated
+`paper-submit` suite covers all three operations with synthetic data.

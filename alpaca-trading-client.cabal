@@ -65,7 +65,7 @@ flag paper-stream
   default: False
 
 flag paper-submit
-  description: Enable one fixed-origin paper submission and bounded recovery
+  description: Enable fixed-origin paper submission, replacement and cancellation
   manual: True
   default: False
 
@@ -230,6 +230,7 @@ test-suite paper-submit
   type: exitcode-stdio-1.0
   main-is: Main.hs
   other-modules:
+      Changes
       Paths_alpaca_trading_client
   autogen-modules:
       Paths_alpaca_trading_client
