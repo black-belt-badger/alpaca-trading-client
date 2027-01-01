@@ -67,7 +67,9 @@ runChanges keys buy common step respond quiet = do
   (success,prior,child) <- require "verified pair" settled
   check "confirmed" (r == receipt && success == ReplacementObserved oldId newId &&
     trackedId prior == oldId && trackedId child == newId)
-  verify "competing fill" replace (pair lost rejected) $ \out -> case out of
+  let fillFirst = B.init lost <> ",\"filled_at\":\"2026-01-02T03:04:03Z\"}"
+      refusal = B.init rejected <> ",\"failed_at\":\"2026-01-02T03:04:04Z\"}"
+  verify "competing fill" replace (pair fillFirst refusal) $ \out -> case out of
     (got, Just (result,first,second)) -> got == receipt && result == ReplacementRejected oldId newId &&
       cumulativeFill (trackedObservation first) == 10 && observedStatus (trackedObservation second) == Rejected
     _ -> False
