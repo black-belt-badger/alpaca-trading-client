@@ -17,6 +17,7 @@ def require(ok, label):
         raise RuntimeError(label)
 
 
+require(sys.argv[1:] == ["--peer"], "supervisor mode")
 require(socket.if_nameindex() == [(1, "lo")], "interfaces")
 require(Path("bundle").samefile("/etc/ssl/certs/ca-certificates.crt"), "private trust")
 require(Path("/etc/nsswitch.conf").read_text() == "hosts: files\n", "resolver")
@@ -84,19 +85,14 @@ for sink in listeners:
         with sink.accept()[0] as seen:
             require(seen.recv(10) == b"probe", "sink canary")
     require(not unexpected_connection(), "canary reset")
-environment = {k: "http://127.0.0.1:8443" for k in
-               ("http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY")}
-environment.update(APCA_API_BASE_URL="http://127.0.0.1:8080", APCA_API_KEY_ID="poison-id",
-                   APCA_API_SECRET_KEY="poison-secret", SYSTEM_CERTIFICATE_PATH="unknown",
-                   SSL_CERT_FILE="unknown", SSLKEYLOGFILE="no-key-log", LANG="C.UTF-8")
-child = subprocess.Popen([sys.argv[1], "peer"], env=environment, stdin=subprocess.PIPE,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+results = os.fdopen(sys.stdin.fileno(), "rb", buffering=0, closefd=False)
+print("READY")
 
 attempts = requests = 0
 
 
 def command(value):
-    child.stdin.write((value + "\n").encode())
+    print("SEND " + value)
 
 
 def read_exact(sock, count):
@@ -109,8 +105,8 @@ def read_exact(sock, count):
 
 
 def answer(expected):
-    require(select.select([child.stdout], [], [], 12)[0], "result timeout")
-    actual = child.stdout.readline()
+    require(select.select([results], [], [], 12)[0], "result timeout")
+    actual = results.readline()
     require(actual == (expected + "\n").encode(), f"result case {attempts}, expected {expected}")
     require(not unexpected_connection(), "extra connection")
     require(not Path("no-key-log").exists(), "unexpected key log")
@@ -288,8 +284,8 @@ for frame in (line + b"Content-Length: 2\r\n\r\n[]", chunked + b"2\r\n[]\r\n0\r\
         good.minimum_version = ssl.TLSVersion.TLSv1_2
 queued_record(reply(200), 1, mode="slow")
 queued_record(reply(200), 8, mode="cancel")
-print("PASS fragmented TLS close_notify, surplus, deadline and cancellation")
-print("PASS length and chunked boundaries across queued TLS records")
+print("PASS fragmented TLS close_notify, surplus, deadline and cancellation", file=sys.stderr)
+print("PASS length and chunked boundaries across queued TLS records", file=sys.stderr)
 exercise(line + b"Content-Length: 33554433\r\n\r\n", large)
 exercise(line + b"Content-Length: " + b"9"*90 + b"\r\n\r\n", large)
 exercise(early + early + reply(200), "InvalidResponse Nothing", mode="small")
@@ -297,7 +293,7 @@ exercise(line + b"X:" + b"a"*46 + b"\r\nContent-Length: 2\r\n\r\n[]", ok, mode="
 exercise(line + b"X:" + b"a"*47 + b"\r\nContent-Length: 2\r\n\r\n[]", invalid, mode="small")
 exercise(line + b"X:a\r\n"*4 + b"Content-Length: 2\r\n\r\n[]", ok, mode="small")
 exercise(line + b"X:a\r\n"*5 + b"Content-Length: 2\r\n\r\n[]", invalid, mode="small")
-print("PASS informational, body, encoding, framing and header bounds")
+print("PASS informational, body, encoding, framing and header bounds", file=sys.stderr)
 for cert in (wrong, foreign):
     exercise(b"", "TransportFailed Nothing", context=cert)
 command("4 slow")
@@ -317,8 +313,8 @@ exercise(reply(200), ok)
 Path("bundle").write_bytes(b"")
 command("4 ordinary")
 answer("SetupFailed")
-child.stdin.close()
-require(child.wait(timeout=5) == 0 and not child.stdout.read() and not child.stderr.read(), "engine output")
+print("FINISH")
+require(select.select([results], [], [], 5)[0] and not results.read(1), "engine output")
 require(not select.select(listeners, [], [], .05)[0], "late traffic")
 require(attempts == requests + 3, "connection count")
-print(f"PASS TLS, cancellation, timeout, setup, {attempts} connections, {requests} exact requests, zero extra traffic")
+print(f"PASS TLS, cancellation, timeout, setup, {attempts} connections, {requests} exact requests, zero extra traffic", file=sys.stderr)

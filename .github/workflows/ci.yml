@@ -45,13 +45,13 @@ jobs:
           cabal update --ignore-project
           cabal install hpack-0.39.6 --ignore-project --install-method=copy --installdir="$RUNNER_TEMP/hpack-bin"
           echo "$RUNNER_TEMP/hpack-bin" >> "$GITHUB_PATH"
-          stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write build --no-copy-bins archive-inventory haddock-bundles cabal-origin
+          stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc --lock-file=error-on-write build --no-copy-bins archive-inventory haddock-bundles cabal-origin interactive-process
           stack --system-ghc --no-install-ghc --lock-file=error-on-write build --test --only-dependencies
           echo 'offline: False' > cabal.project.local
           cabal build all --only-dependencies --enable-tests
       - name: Replay both archives in an isolated network namespace
         run: |
-          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             5fe562a65beadac8e5daea1213cbbac98c453a13348f6c99f707278b9bd0ac20
+          unshare -Urn bash scripts/replay.sh             "$RUNNER_TEMP/alpaca-trading-api-0.1.0.0.tar.gz"             "$RUNNER_TEMP/alpaca-trading-client-0.1.0.0.tar.gz"             d5af8bc1f8caa9a5eee049be759f636faadcee0d5ad45006bc9b2e0360024a77
       - name: Verify loopback replay and isolated paper stream, submission, replacement and cancellation
         run: |
           root="$RUNNER_TEMP/stream"
