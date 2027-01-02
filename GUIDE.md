@@ -238,16 +238,22 @@ archive=alpaca-trading-client-0.1.0.0.tar.gz
 bash scripts/check-python.sh "$BASE" "$OUT/cabal/$archive" "$OUT/stack/$archive"
 ```
 
-From the Client root, use a temporary directory outside both sources.
-Pass the two original absolute archive paths and the independently
-recorded Client hash to replay. Example with shell variables API, CLIENT
-and DIGEST set to those inputs and no credentials in the environment:
+From the Client source tree used to build the Client archive, use a temporary
+directory outside both sources. Prepare the locked archive checker before
+entering the offline namespace. Pass the original archive paths and the
+independently recorded Client hash to replay with no credentials in the
+environment.
 
 ```sh
+stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc \
+    --lock-file=error-on-write build --no-copy-bins source-archive
 unshare -Urn bash scripts/replay.sh "$API" "$CLIENT" "$DIGEST"
 ```
 
-[Replay](scripts/replay.sh) verifies hashes before extraction, runs
+[Replay](scripts/replay.sh) checks both archive digests on bounded copies
+before staging. It checks the Client archive against Cabal's source list
+and the matching source tree. The published API archive uses its recorded
+release digest. The replay runs
 `stack test --ghc-options=-Werror` with a read-only lock check, offline
 Cabal builds and tests for both packages, installed consumer and negative
 probes in a separate package database, Stack Haddock and Hackage docs.

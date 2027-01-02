@@ -13,17 +13,26 @@ out=$(mktemp -d "$(realpath -e "${TMPDIR:-/tmp}")/paper.XXXXXXXX")
 echo "Replay in $out"
 mkdir "$out/tmp"
 export TMPDIR="$out/tmp"
-cp "$1" "$out/api.tar.gz"
-cp "$2" "$out/client.tar.gz"
+source_root=$(realpath -e "$(dirname "$0")/..")
+api_archive=$(realpath -e -- "$1")
+client_archive=$(realpath -e -- "$2")
 cd "$out"
+cp "$source_root"/stack-source-checks.yaml{,.lock} .
+stack --stack-yaml stack-source-checks.yaml --system-ghc --no-install-ghc \
+    --lock-file=error-on-write exec -- ghc -v0 -Wall -Werror -threaded -package source-archive \
+    -outputdir "$out/archive-tool-build" -o "$out/stage-source-archive" "$source_root/scripts/StageSourceArchive.hs"
+timeout 30 ./stage-source-archive copy "$api_archive" api.tar.gz
+timeout 30 ./stage-source-archive copy "$client_archive" client.tar.gz
 printf '%s  api.tar.gz\n%s  client.tar.gz\n' \
     f6054a1aacb9462ffc9592e3572ef75ae5f41638ddaa69f787c36f5126f8de8e "$3" >source.sha256
 sha256sum -c source.sha256
-for short in api client; do
-    tar tzf "$short.tar.gz" >"$short.members"
-    mkdir "alpaca-trading-$short"
-    tar xzf "$short.tar.gz" --strip-components=1 -C "alpaca-trading-$short"
-done
+timeout 30 ./stage-source-archive release api.tar.gz alpaca-trading-api-0.1.0.0 staged-api >api.members
+mv -- staged-api/alpaca-trading-api-0.1.0.0 alpaca-trading-api
+rmdir -- staged-api
+(cd "$source_root" && cabal sdist --ignore-project --builddir="$out/archive-list-build" --list-only --null-sep -o -) |
+    timeout 30 ./stage-source-archive source "$source_root" client.tar.gz alpaca-trading-client-0.1.0.0 staged-client >client.members
+mv -- staged-client/alpaca-trading-client-0.1.0.0 alpaca-trading-client
+rmdir -- staged-client
 cd alpaca-trading-client
 ghc --version
 stack --numeric-version
